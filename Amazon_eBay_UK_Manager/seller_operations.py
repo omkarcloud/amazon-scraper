@@ -44,6 +44,20 @@ def seller(action):
         if request.headers.get('Origin') not in ('http://localhost:8001','http://127.0.0.1:8001'): raise ValueError('Local dashboard origin required')
         p=request.json or {}; offset=max(0,int(p.get('offset',0))); page={'limit':50,'offset':offset}
         if action=='inventory': d=api('GET','/inventory/v1/inventory_item',params=page)
+        elif action=='my_items':
+            items=api('GET','/inventory/v1/inventory_item',params=page)
+            rows=[]
+            for item in items.get('inventoryItems',[]):
+                sku=item['sku']; offers=[]; pos=0
+                try:
+                    while True:
+                        result=api('GET','/inventory/v1/offer',params={'sku':sku,'marketplace_id':'EBAY_GB','limit':50,'offset':pos})
+                        batch=result.get('offers',[]); offers.extend(batch); pos+=len(batch)
+                        if not batch or (not result.get('next') and pos>=result.get('total',0)): break
+                except urllib.error.HTTPError as e:
+                    if e.code!=404: raise
+                rows.extend({'item':item,'offer':o} for o in offers if o.get('marketplaceId')=='EBAY_GB')
+            d={'rows':rows,'total':items.get('total',0),'next':items.get('next'),'offset':offset,'count':len(items.get('inventoryItems',[]))}
         elif action=='offers':
             sku=p.get('sku','')
             if not isinstance(sku,str) or not sku.strip() or len(sku.strip())>50: raise ValueError('Enter a valid SKU of up to 50 characters')
@@ -95,7 +109,15 @@ def seller(action):
                 try: api('PUT',path,body)
                 except Exception as e: raise ValueError('Inventory information updated, but unpublished item settings update failed. Review and retry update; do not create another item. '+str(e)) from e
                 d={'offerId':oid,'sku':sku,'status':'UNPUBLISHED','success':True}
-            elif action=='publish': d=api('POST','/inventory/v1/offer/'+ident(p['offer_id'])+'/publish')
+            elif action in ('publish','delete_unpublished','end_listing'):
+                path='/inventory/v1/offer/'+ident(p['offer_id'])
+                o=api('GET',path)
+                if o.get('marketplaceId')!='EBAY_GB': raise ValueError('UK items only')
+                if action in ('publish','delete_unpublished') and o.get('status')!='UNPUBLISHED': raise ValueError('Only unpublished items allowed')
+                if action=='end_listing' and o.get('status')!='PUBLISHED': raise ValueError('Only published items can be ended')
+                if action=='publish': d=api('POST',path+'/publish')
+                elif action=='delete_unpublished': d=api('DELETE',path)
+                else: d=api('POST',path+'/withdraw')
             elif action=='update':
                 offer=api('GET','/inventory/v1/offer/'+ident(p['offer_id']))
                 if offer.get('marketplaceId')!='EBAY_GB': raise ValueError('UK offers only')
