@@ -4,6 +4,7 @@ from bottle import route, request, response
 LOCK=threading.RLock()
 pending={}
 tokens={}
+callback_status={'state':'idle'}
 SCOPE=' '.join('https://api.ebay.com/oauth/api_scope/'+x for x in ('sell.inventory','sell.account.readonly','sell.fulfillment'))
 def config():
     vals=[os.getenv(k,'').strip() for k in ('EBAY_CLIENT_ID','EBAY_CLIENT_SECRET','EBAY_RUNAME')]
@@ -35,14 +36,14 @@ def auth(action):
         if request.headers.get('Origin') not in ('http://localhost:8001','http://127.0.0.1:8001'): raise ValueError('Local dashboard origin required.')
         with LOCK:
             if action=='start':
-                a,_,runame=config(); pending.clear(); state=secrets.token_urlsafe(32); pending[state]=time.time()+600
+                a,_,runame=config(); pending.clear(); callback_status.update(state='waiting',error=None); state=secrets.token_urlsafe(32); pending[state]=time.time()+600
                 result={'url':'https://auth.ebay.com/oauth2/authorize?'+urllib.parse.urlencode({'client_id':a,'redirect_uri':runame,'response_type':'code','scope':SCOPE,'state':state})}
             elif action=='finish':
                 url=urllib.parse.urlsplit((request.json or {}).get('redirect_url',''))
                 q=urllib.parse.parse_qs(url.query)
                 if url.scheme not in ('https','http') or not q.get('code') or not q.get('state'): raise ValueError('Paste the full redirect URL containing code and state.')
                 accept(q['code'][0],q['state'][0]); result={'connected':True}
-            elif action=='status': result={'connected':bool(tokens),'expires_at':tokens.get('expires_at')}
+            elif action=='status': result={'connected':bool(tokens),'expires_at':tokens.get('expires_at'),'callback':dict(callback_status)}
             elif action=='disconnect': tokens.clear(); pending.clear(); result={'connected':False}
             elif action=='verify':
                 req=urllib.request.Request('https://api.ebay.com/sell/inventory/v1/inventory_item?limit=1',headers={'Authorization':'Bearer '+access_token(),'Accept':'application/json'})
@@ -78,14 +79,16 @@ def start_callback():
         def log_message(self,*args): pass
         def do_GET(self):
             parsed=urllib.parse.urlsplit(self.path)
-            if parsed.path!='/ebay/callback':
+            if parsed.path.rstrip('/')!='/ebay/callback':
                 self.send_error(404); return
             q=urllib.parse.parse_qs(parsed.query)
             try:
                 if not q.get('code') or not q.get('state'): raise ValueError('Authorization declined or incomplete')
                 accept(q['code'][0],q['state'][0])
+                callback_status.update(state='success',error=None)
                 message='Successfully connected to eBay. Return to the manager tab.'
-            except Exception:
+            except Exception as exc:
+                callback_status.update(state='failed',error=str(exc) if isinstance(exc,ValueError) else 'Token exchange failed; verify RuName and credentials')
                 message='Connection unsuccessful. Return to the manager and start again.'
             self.send_response(200); self.send_header('Content-Type','text/html; charset=utf-8'); self.send_header('Cache-Control','no-store'); self.send_header('Referrer-Policy','no-referrer'); self.end_headers()
             self.wfile.write(('<html><title>eBay connection</title><body><h2>'+message+'</h2><script>history.replaceState(null,"","/ebay/callback")</script></body></html>').encode())
