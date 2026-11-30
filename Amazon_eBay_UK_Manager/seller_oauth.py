@@ -29,22 +29,75 @@ def access_token():
             result=exchange({'grant_type':'refresh_token','refresh_token':tokens['refresh_token'],'scope':SCOPE})
             tokens.update(result); tokens['expires_at']=time.time()+result['expires_in']-60
         return tokens['access_token']
+def browser_auth(url,state):
+    """Observe only the dedicated, user-authorized OAuth browser session."""
+    def report(stage,error=None):
+        with LOCK:
+            if state in pending or callback_status.get('attempt')==state:
+                callback_status.update(state=stage,error=error)
+        print('eBay OAuth:',stage,flush=True)
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(channel='msedge',headless=False)
+            try:
+                context=browser.new_context()
+                page=context.new_page()
+                report('browser_open')
+                page.goto(url,wait_until='commit',timeout=60000)
+                deadline=time.monotonic()+570
+                while time.monotonic()<deadline:
+                    with LOCK:
+                        if callback_status.get('attempt')!=state: return
+                        if state not in pending:
+                            if callback_status.get('state')=='success': return
+                            raise ValueError('Authorization session expired or cancelled.')
+                    if not context.pages: raise ValueError('Authentication window closed before completion.')
+                    for tab in context.pages:
+                        u=urllib.parse.urlsplit(tab.url)
+                        if u.scheme!='https' or u.hostname!='auth2.ebay.com' or u.path!='/oauth2/ThirdPartyAuthSucessFailure': continue
+                        q=urllib.parse.parse_qs(u.query)
+                        if q.get('state')!=[state]: raise ValueError('OAuth state mismatch. Start a fresh connection.')
+                        if q.get('isAuthSuccessful')!=['true'] or not q.get('code'): raise ValueError('eBay authorization declined or incomplete.')
+                        report('exchanging')
+                        accept(q['code'][0],state)
+                        report('verifying')
+                        try:
+                            req=urllib.request.Request('https://api.ebay.com/sell/inventory/v1/inventory_item?limit=1',headers={'Authorization':'Bearer '+access_token(),'Accept':'application/json'})
+                            with urllib.request.urlopen(req,timeout=30) as result: json.load(result)
+                        except Exception:
+                            report('verification_failed','Connected, but inventory API verification failed. Use Verify inventory access.')
+                            return
+                        report('success')
+                        return
+                    page.wait_for_timeout(500)
+                raise ValueError('Authentication timed out. Start again.')
+            finally:
+                browser.close()
+    except Exception as exc:
+        report('failed',str(exc) if isinstance(exc,ValueError) else 'Browser or token exchange failed. Check Edge installation and eBay credentials.')
+    finally:
+        with LOCK: pending.pop(state,None)
+
 @route('/ebay-auth/<action>',method='POST')
 def auth(action):
     response.content_type='application/json'; response.set_header('Cache-Control','no-store')
     try:
         if request.headers.get('Origin') not in ('http://localhost:8001','http://127.0.0.1:8001'): raise ValueError('Local dashboard origin required.')
         with LOCK:
-            if action=='start':
-                a,_,runame=config(); pending.clear(); callback_status.update(state='waiting',error=None); state=secrets.token_urlsafe(32); pending[state]=time.time()+600
+            if action in ('start','start_browser'):
+                a,_,runame=config(); pending.clear(); callback_status.update(state='waiting',error=None); state=secrets.token_urlsafe(32); pending[state]=time.time()+600; callback_status['attempt']=state
                 result={'url':'https://auth.ebay.com/oauth2/authorize?'+urllib.parse.urlencode({'client_id':a,'redirect_uri':runame,'response_type':'code','scope':SCOPE,'state':state})}
+                if action=='start_browser':
+                    threading.Thread(target=browser_auth,args=(result['url'],state),daemon=True).start()
+                    result={'started':True}
             elif action=='finish':
                 url=urllib.parse.urlsplit((request.json or {}).get('redirect_url',''))
                 q=urllib.parse.parse_qs(url.query)
                 if url.scheme not in ('https','http') or not q.get('code') or not q.get('state'): raise ValueError('Paste the full redirect URL containing code and state.')
                 accept(q['code'][0],q['state'][0]); result={'connected':True}
-            elif action=='status': result={'connected':bool(tokens),'expires_at':tokens.get('expires_at'),'callback':dict(callback_status)}
-            elif action=='disconnect': tokens.clear(); pending.clear(); result={'connected':False}
+            elif action=='status': result={'connected':bool(tokens),'expires_at':tokens.get('expires_at'),'callback':{k:v for k,v in callback_status.items() if k!='attempt'}}
+            elif action=='disconnect': tokens.clear(); pending.clear(); callback_status.clear(); callback_status['state']='idle'; result={'connected':False}
             elif action=='verify':
                 req=urllib.request.Request('https://api.ebay.com/sell/inventory/v1/inventory_item?limit=1',headers={'Authorization':'Bearer '+access_token(),'Accept':'application/json'})
                 with urllib.request.urlopen(req,timeout=60) as r: data=json.load(r)
