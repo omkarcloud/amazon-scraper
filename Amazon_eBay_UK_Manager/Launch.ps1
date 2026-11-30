@@ -62,6 +62,6 @@ Write-Host "Using eBay database folder: $databasePath"
 
 $env:PYTHONUTF8='1'
 Set-Location $work
-& $py -m pip install cryptography
+& $py -m pip install cryptography playwright
 if ($LASTEXITCODE -ne 0) { throw "Callback dependency installation failed" }
 & $py manager.py
