@@ -9,6 +9,7 @@ if (!(Test-Path "$work\.git")) {
 }
 if (!(Test-Path "$work\.venv\Scripts\python.exe")) { python -m venv "$work\.venv" }
 $py="$work\.venv\Scripts\python.exe"
+Copy-Item "$PSScriptRoot\seller_operations.py" "$work\seller_operations.py" -Force
 Copy-Item "$PSScriptRoot\seller_oauth.py" "$work\seller_oauth.py" -Force
 Copy-Item "$PSScriptRoot\manager.py" "$work\manager.py" -Force
 Copy-Item "$PSScriptRoot\manager.html" "$work\manager.html" -Force
