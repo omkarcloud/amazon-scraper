@@ -1,4 +1,4 @@
-"""Seller OAuth consent. Tokens remain in memory for this local session."""
+"""Seller OAuth consent. Refresh token encrypted locally with Windows DPAPI."""
 import os, time, secrets, base64, json, urllib.parse, urllib.request, threading
 from bottle import route, request, response
 LOCK=threading.RLock()
@@ -6,6 +6,42 @@ pending={}
 tokens={}
 callback_status={'state':'idle'}
 SCOPE='https://api.ebay.com/oauth/api_scope '+ ' '.join('https://api.ebay.com/oauth/api_scope/'+x for x in ('sell.inventory','sell.account.readonly','sell.fulfillment','sell.analytics.readonly','sell.finances','sell.marketing.readonly','commerce.catalog.readonly','sell.stores.readonly','commerce.notification.subscription.readonly'))
+# Windows DPAPI binds encrypted credentials to the current Windows user.
+from pathlib import Path
+import ctypes, hashlib
+from ctypes import wintypes
+TOKEN_FILE=Path(os.environ.get('LOCALAPPDATA',str(Path.home())))/'Amazon_eBay_UK_Manager_Config'/'seller-token.dpapi'
+class Blob(ctypes.Structure):
+    _fields_=[('cbData',wintypes.DWORD),('pbData',ctypes.POINTER(ctypes.c_ubyte))]
+def dpapi(data,decrypt=False):
+    buf=ctypes.create_string_buffer(data)
+    src=Blob(len(data),ctypes.cast(buf,ctypes.POINTER(ctypes.c_ubyte))); dst=Blob()
+    crypt=ctypes.windll.crypt32
+    fn=crypt.CryptUnprotectData if decrypt else crypt.CryptProtectData
+    if not fn(ctypes.byref(src),None,None,None,None,1,ctypes.byref(dst)):
+        raise OSError('Windows credential encryption failed')
+    try: return ctypes.string_at(dst.pbData,dst.cbData)
+    finally: ctypes.windll.kernel32.LocalFree(ctypes.cast(dst.pbData,ctypes.c_void_p))
+def fingerprint():
+    return hashlib.sha256((os.getenv('EBAY_CLIENT_ID','')+'|'+SCOPE).encode()).hexdigest()
+def persist():
+    if os.name!='nt' or not tokens.get('refresh_token'): return
+    try:
+        TOKEN_FILE.parent.mkdir(parents=True,exist_ok=True)
+        temp=TOKEN_FILE.with_suffix('.tmp')
+        temp.write_bytes(dpapi(json.dumps({'key':fingerprint(),'refresh_token':tokens['refresh_token']}).encode()))
+        os.replace(temp,TOKEN_FILE)
+    except Exception:
+        print('Could not save encrypted eBay credentials; session remains available.')
+def restore():
+    if os.name!='nt' or not TOKEN_FILE.exists(): return
+    try:
+        saved=json.loads(dpapi(TOKEN_FILE.read_bytes(),True))
+        if saved['key']==fingerprint():
+            tokens.update(refresh_token=saved['refresh_token'],expires_at=0)
+    except Exception:
+        print('Saved eBay credentials unavailable; reconnect to eBay.')
+restore()
 def config():
     vals=[os.getenv(k,'').strip() for k in ('EBAY_CLIENT_ID','EBAY_CLIENT_SECRET','EBAY_RUNAME')]
     if any(not v or v.startswith('YOUR_') for v in vals):
@@ -21,13 +57,13 @@ def accept(code,state):
         if expires<time.time(): raise ValueError('Invalid or expired authorization state. Start again.')
         _,_,runame=config()
         result=exchange({'grant_type':'authorization_code','code':code,'redirect_uri':runame})
-        tokens.clear(); tokens.update(result); tokens['expires_at']=time.time()+result['expires_in']-60
+        tokens.clear(); tokens.update(result); tokens['expires_at']=time.time()+result['expires_in']-60; persist()
 def access_token():
     with LOCK:
         if not tokens: raise ValueError('Connect to eBay first.')
         if time.time()>=tokens['expires_at']:
             result=exchange({'grant_type':'refresh_token','refresh_token':tokens['refresh_token'],'scope':SCOPE})
-            tokens.update(result); tokens['expires_at']=time.time()+result['expires_in']-60
+            tokens.update(result); tokens['expires_at']=time.time()+result['expires_in']-60; persist()
         return tokens['access_token']
 def browser_auth(url,state):
     """Observe only the dedicated, user-authorized OAuth browser session."""
@@ -97,7 +133,7 @@ def auth(action):
                 if url.scheme not in ('https','http') or not q.get('code') or not q.get('state'): raise ValueError('Paste the full redirect URL containing code and state.')
                 accept(q['code'][0],q['state'][0]); result={'connected':True}
             elif action=='status': result={'connected':bool(tokens),'expires_at':tokens.get('expires_at'),'callback':{k:v for k,v in callback_status.items() if k!='attempt'}}
-            elif action=='disconnect': tokens.clear(); pending.clear(); callback_status.clear(); callback_status['state']='idle'; result={'connected':False}
+            elif action=='disconnect': TOKEN_FILE.unlink(missing_ok=True); tokens.clear(); pending.clear(); callback_status.clear(); callback_status['state']='idle'; result={'connected':False}
             elif action=='verify':
                 req=urllib.request.Request('https://api.ebay.com/sell/inventory/v1/inventory_item?limit=1',headers={'Authorization':'Bearer '+access_token(),'Accept':'application/json'})
                 with urllib.request.urlopen(req,timeout=60) as r: data=json.load(r)
