@@ -310,10 +310,22 @@ def trading_active_page(page):
     for item in active.findall('e:ItemArray/e:Item',ns):
         def val(path): return item.findtext('/'.join('e:'+x for x in path.split('/')),namespaces=ns)
         price=item.find('e:SellingStatus/e:CurrentPrice',ns)
-        rows.append({'id':val('ItemID'),'sku':val('SKU'),'title':val('Title'),'price':price.text if price is not None else None,'currency':price.get('currencyID') if price is not None else None,'quantity':val('QuantityAvailable'),'listed_quantity':val('Quantity'),'sold':val('SellingStatus/QuantitySold'),'status':val('SellingStatus/ListingStatus'),'site':val('Site'),'category':val('PrimaryCategory/CategoryID'),'url':val('ListingDetails/ViewItemURL'),'variations':item.find('e:Variations',ns) is not None})
+        rows.append({'id':val('ItemID'),'sku':val('SKU'),'title':val('Title'),'price':price.text if price is not None else None,'currency':price.get('currencyID') if price is not None else None,'quantity':val('QuantityAvailable'),'listed_quantity':val('Quantity'),'sold':val('SellingStatus/QuantitySold'),'status':val('SellingStatus/ListingStatus') or 'Active','site':val('Site'),'category':val('PrimaryCategory/CategoryID'),'url':val('ListingDetails/ViewItemURL'),'variations':item.find('e:Variations',ns) is not None})
     pages=active.findtext('e:PaginationResult/e:TotalNumberOfPages',namespaces=ns)
     if pages is None: raise ValueError('Pagination information missing')
     return rows,int(pages)
+with db_connect() as db:
+    db.execute('CREATE TABLE IF NOT EXISTS listing_local (id TEXT PRIMARY KEY, payload TEXT NOT NULL)')
+def listing_detail(item_id):
+    import xml.etree.ElementTree as ET
+    ns={'e':'urn:ebay:apis:eBLBaseComponents'}
+    body=('<GetItemRequest xmlns="urn:ebay:apis:eBLBaseComponents"><ItemID>'+item_id+'</ItemID><IncludeItemSpecifics>true</IncludeItemSpecifics><DetailLevel>ReturnAll</DetailLevel></GetItemRequest>').encode()
+    req=urllib.request.Request(BASE+'/ws/api.dll',data=body,headers={'X-EBAY-API-IAF-TOKEN':seller_oauth.access_token(),'X-EBAY-API-CALL-NAME':'GetItem','X-EBAY-API-SITEID':'3','X-EBAY-API-COMPATIBILITY-LEVEL':'1423','Content-Type':'text/xml'})
+    with urllib.request.urlopen(req,timeout=45) as res: root=ET.fromstring(res.read())
+    item=root.find('e:Item',ns)
+    if root.findtext('e:Ack',namespaces=ns) not in ('Success','Warning') or item is None: raise ValueError('GetItem failed')
+    def val(path): return item.findtext('/'.join('e:'+x for x in path.split('/')),namespaces=ns)
+    return {'category':val('PrimaryCategory/CategoryID'),'site':val('Site'),'status':val('SellingStatus/ListingStatus'),'sold':val('SellingStatus/QuantitySold'),'specifics':{n.findtext('e:Name',namespaces=ns):[v.text for v in n.findall('e:Value',ns)] for n in item.findall('e:ItemSpecifics/e:NameValueList',ns) if n.findtext('e:Name',namespaces=ns)}}
 @route('/existing-listings/<action>',method='POST')
 def existing_listings(action):
     response.content_type='application/json'
@@ -321,9 +333,30 @@ def existing_listings(action):
     if request.headers.get('Origin') not in ('http://localhost:8001','http://127.0.0.1:8001'):
         response.status=403; return json.dumps({'error':'Local dashboard origin required'})
     try:
+        if action in ('local','detail'):
+            p=json.load(request.body)
+            item_id=str(p.get('id',''))
+            if not re.fullmatch(r'[0-9]{9,15}',item_id): raise ValueError('Invalid listing ID')
+            with db_connect() as db:
+                row=db.execute('SELECT payload FROM listing_local WHERE id=?',(item_id,)).fetchone()
+                data=json.loads(row[0]) if row else {}
+            if action=='detail': patch={'detail':listing_detail(item_id)}
+            else:
+                patch=p.get('patch',{})
+                if not isinstance(patch,dict) or not set(patch)<= {'asin','supplier','fees'}: raise ValueError('Invalid local fields')
+                if 'asin' in patch and patch['asin'] is not None and not re.fullmatch(r'[A-Z0-9]{10}',str(patch['asin'])): raise ValueError('Invalid ASIN')
+            with db_connect() as db:
+                db.execute('BEGIN IMMEDIATE')
+                row=db.execute('SELECT payload FROM listing_local WHERE id=?',(item_id,)).fetchone()
+                data=json.loads(row[0]) if row else {}
+                data.update(patch)
+                db.execute('INSERT OR REPLACE INTO listing_local VALUES (?,?)',(item_id,json.dumps(data)))
+            return json.dumps({'local':data})
         if action=='load':
-            with db_connect() as db: row=db.execute('SELECT payload,updated FROM ebay_listing_snapshot WHERE id=1').fetchone()
-            return json.dumps({'rows':json.loads(row[0]) if row else [],'updated':row[1] if row else None})
+            with db_connect() as db:
+                row=db.execute('SELECT payload,updated FROM ebay_listing_snapshot WHERE id=1').fetchone()
+                local={k:json.loads(v) for k,v in db.execute('SELECT id,payload FROM listing_local')}
+            return json.dumps({'rows':json.loads(row[0]) if row else [],'updated':row[1] if row else None,'local':local})
         if action!='import': raise ValueError('Unknown listing action')
         if not listing_lock.acquire(blocking=False): raise ValueError('Import already running')
         try:
