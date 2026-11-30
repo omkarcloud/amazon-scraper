@@ -28,6 +28,34 @@ foreach ($key in @('EBAY_CLIENT_ID','EBAY_CLIENT_SECRET','EBAY_RUNAME')) {
  if ([string]::IsNullOrWhiteSpace($value) -or $value.StartsWith('YOUR_')) { throw "Fill $key in $credentialFile and launch again." }
  [Environment]::SetEnvironmentVariable($key,$value.Trim(),'Process')
 }
+
+$databaseConfig=Join-Path $credentialDir 'database_path.txt'
+$defaultDatabase=Join-Path $work 'data\ebay'
+$databasePath=$defaultDatabase
+if (Test-Path -LiteralPath $databaseConfig) {
+ $databasePath=(Get-Content -LiteralPath $databaseConfig -Raw -Encoding UTF8).Trim()
+}
+Write-Host "Current eBay database folder: $databasePath"
+$choice=Read-Host 'Press Enter to use this folder, or type C to choose another folder'
+if ($choice -eq 'C') {
+ Add-Type -AssemblyName System.Windows.Forms
+ $dialog=New-Object System.Windows.Forms.FolderBrowserDialog
+ $dialog.Description='Select the folder containing your eBay JSON databases'
+ $dialog.ShowNewFolderButton=$true
+ if (Test-Path -LiteralPath $databasePath -PathType Container) { $dialog.SelectedPath=$databasePath }
+ try {
+  if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $databasePath=$dialog.SelectedPath }
+ } finally { $dialog.Dispose() }
+}
+if (!(Test-Path -LiteralPath $databasePath -PathType Container)) { throw "Database folder not found: $databasePath" }
+$databasePath=(Resolve-Path -LiteralPath $databasePath).Path
+foreach ($name in @('metadata.json','uk_categories.json','uk_item_specifics.json','uk_condition_policies.json')) {
+ if (!(Test-Path -LiteralPath (Join-Path $databasePath $name) -PathType Leaf)) { Write-Warning "Missing database file: $name" }
+}
+Set-Content -LiteralPath $databaseConfig -Value $databasePath -Encoding UTF8
+$env:EBAY_DATABASE_PATH=$databasePath
+Write-Host "Using eBay database folder: $databasePath"
+
 $env:PYTHONUTF8='1'
 Set-Location $work
 & $py manager.py
