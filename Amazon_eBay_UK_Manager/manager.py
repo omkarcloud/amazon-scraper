@@ -6,7 +6,8 @@ import routes
 import seller_oauth
 import seller_operations
 ROOT=Path(__file__).resolve().parent
-DATA=ROOT/'data'/'ebay'; DATA.mkdir(parents=True,exist_ok=True)
+DATA=Path(os.environ.get('EBAY_DATABASE_PATH') or str(ROOT/'data'/'ebay')).expanduser().resolve(); DATA.mkdir(parents=True,exist_ok=True)
+print('eBay database folder:', DATA)
 lock=threading.RLock(); token=None; expiry=0
 BASE='https://api.ebay.com'; TAX='/commerce/taxonomy/v1'
 def call(path,params=None):
