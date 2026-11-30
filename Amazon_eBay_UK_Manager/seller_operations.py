@@ -20,6 +20,23 @@ def money(v):
     x=Decimal(str(v))
     if not x.is_finite() or x<=0 or x!=x.quantize(Decimal('.01')): raise ValueError('Enter a positive GBP price with at most two decimals')
     return {'value':str(x.quantize(Decimal('.01'))),'currency':'GBP'}
+def find_unpublished(sku):
+    ident(sku)
+    offers=[]; offset=0
+    while True:
+        try: page=api('GET','/inventory/v1/offer',params={'sku':sku,'marketplace_id':'EBAY_GB','limit':50,'offset':offset})
+        except urllib.error.HTTPError as e:
+            if e.code==404: return None
+            raise
+        batch=page.get('offers',[])
+        offers.extend(o for o in batch if o.get('sku')==sku and o.get('marketplaceId')=='EBAY_GB')
+        if not page.get('next') and offset+len(batch)>=page.get('total',0): break
+        if not batch: break
+        offset+=len(batch)
+    if not offers: return None
+    if len(offers)!=1 or offers[0].get('status')!='UNPUBLISHED' or offers[0].get('format')!='FIXED_PRICE':
+        raise ValueError('SKU has an active or ambiguous offer; unpublished item update blocked')
+    return offers[0]
 @route('/seller/<action>',method='POST')
 def seller(action):
     response.content_type='application/json'; response.set_header('Cache-Control','no-store')
@@ -31,6 +48,8 @@ def seller(action):
             sku=p.get('sku','')
             if not isinstance(sku,str) or not sku.strip() or len(sku.strip())>50: raise ValueError('Enter a valid SKU of up to 50 characters')
             d=api('GET','/inventory/v1/offer',params={'sku':sku.strip(),'marketplace_id':'EBAY_GB','limit':50,'offset':offset})
+        elif action=='find_unpublished':
+            o=find_unpublished(p['sku']); d={'found':bool(o),'offer':o}
         elif action=='get_offer': d=api('GET','/inventory/v1/offer/'+ident(p['offer_id']))
         elif action=='get_item': d=api('GET','/inventory/v1/inventory_item/'+ident(p['sku']))
         elif action=='orders': d=api('GET','/fulfillment/v1/order',params=page)
@@ -55,6 +74,27 @@ def seller(action):
                 api('PUT','/inventory/v1/inventory_item/'+sku,item)
                 try: d=api('POST','/inventory/v1/offer',offer)
                 except Exception as e: raise ValueError('Inventory item created but offer creation failed. Inspect SKU before retrying.') from e
+            elif action=='update_unpublished':
+                sku=p['sku']; found=find_unpublished(sku)
+                if not found: raise ValueError('No existing unpublished UK item found for this SKU')
+                oid=found['offerId']; path='/inventory/v1/offer/'+ident(oid)
+                offer=api('GET',path)
+                if offer.get('status')!='UNPUBLISHED' or offer.get('sku')!=sku or offer.get('marketplaceId')!='EBAY_GB': raise ValueError('Item status changed; update blocked')
+                ipath='/inventory/v1/inventory_item/'+ident(sku)
+                old=api('GET',ipath); changes=p['item']; requested=p['offer']
+                item={k:v for k,v in old.items() if k in ('availability','condition','conditionDescription','conditionDescriptors','packageWeightAndSize','product')}
+                item['product']={**item.get('product',{}),**changes['product']}
+                q=quantity(requested['availableQuantity'])
+                item.setdefault('availability',{}).setdefault('shipToLocationAvailability',{})['quantity']=q
+                body={k:v for k,v in offer.items() if k in ('availableQuantity','categoryId','charity','extendedProducerResponsibility','format','hideBuyerDetails','includeCatalogProductDetails','listingDescription','listingDuration','listingPolicies','lotSize','marketplaceId','merchantLocationKey','pricingSummary','quantityLimitPerBuyer','regulatory','secondaryCategoryId','storeCategoryNames','tax')}
+                body.update({k:requested[k] for k in ('categoryId','merchantLocationKey','listingPolicies')})
+                body['listingPolicies']={**offer.get('listingPolicies',{}),**requested['listingPolicies']}
+                body['availableQuantity']=q
+                body['pricingSummary']={**offer.get('pricingSummary',{}),'price':money(requested['pricingSummary']['price']['value'])}
+                api('PUT',ipath,item)
+                try: api('PUT',path,body)
+                except Exception as e: raise ValueError('Inventory information updated, but unpublished item settings update failed. Review and retry update; do not create another item. '+str(e)) from e
+                d={'offerId':oid,'sku':sku,'status':'UNPUBLISHED','success':True}
             elif action=='publish': d=api('POST','/inventory/v1/offer/'+ident(p['offer_id'])+'/publish')
             elif action=='update':
                 offer=api('GET','/inventory/v1/offer/'+ident(p['offer_id']))
