@@ -10,7 +10,8 @@ amazon.de / amazon.co.uk … link picks that marketplace by itself.
 import json
 from urllib.parse import urlencode
 
-from bottle import request, response, route
+from bottle import request, response, route, static_file
+from pathlib import Path
 
 from cache import DontCache
 from amazon import image_search, influencers, products, rankings, schemas, search, sellers
@@ -125,6 +126,11 @@ for _path, _schema, _impl, _paginated in ENDPOINTS:
 
 
 @route("/", method="GET")
+@route("/dashboard", method="GET")
+def dashboard():
+    return static_file("dashboard.html", root=str(Path(__file__).resolve().parent))
+
+
 @route("/health", method="GET")
 def health():
     return json_response({"status": "ok", "endpoints": [e[0] for e in ENDPOINTS]})
