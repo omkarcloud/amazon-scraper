@@ -20,6 +20,23 @@ def money(v):
     x=Decimal(str(v))
     if not x.is_finite() or x<=0 or x!=x.quantize(Decimal('.01')): raise ValueError('Enter a positive GBP price with at most two decimals')
     return {'value':str(x.quantize(Decimal('.01'))),'currency':'GBP'}
+def normalize_aspects(product):
+    aspects=product.get('aspects',{})
+    for name,values in aspects.items():
+        if isinstance(values,str): values=[values]
+        result=[]
+        for value in values:
+            value=str(value).strip()
+            parts=value.split('|')
+            if name.casefold()=='features':
+                parts=[part for segment in parts for part in segment.split(',')]
+            for part in parts:
+                part=part.strip()
+                if not part: continue
+                if len(part)>65: raise ValueError(f'{name}: value exceeds 65 characters: {part}. Shorten this individual value before saving.')
+                if part not in result: result.append(part)
+        aspects[name]=result
+    return product
 def find_unpublished(sku):
     ident(sku)
     offers=[]; offset=0
@@ -85,6 +102,7 @@ def seller(action):
                 except urllib.error.HTTPError as e:
                     if e.code!=404: raise
                 else: raise ValueError('SKU already exists; use update operations')
+                normalize_aspects(item['product'])
                 api('PUT','/inventory/v1/inventory_item/'+sku,item)
                 try: d=api('POST','/inventory/v1/offer',offer)
                 except Exception as e: raise ValueError('Inventory item created but offer creation failed. Inspect SKU before retrying.') from e
@@ -105,6 +123,7 @@ def seller(action):
                 body['listingPolicies']={**offer.get('listingPolicies',{}),**requested['listingPolicies']}
                 body['availableQuantity']=q
                 body['pricingSummary']={**offer.get('pricingSummary',{}),'price':money(requested['pricingSummary']['price']['value'])}
+                normalize_aspects(item['product'])
                 api('PUT',ipath,item)
                 try: api('PUT',path,body)
                 except Exception as e: raise ValueError('Inventory information updated, but unpublished item settings update failed. Review and retry update; do not create another item. '+str(e)) from e
