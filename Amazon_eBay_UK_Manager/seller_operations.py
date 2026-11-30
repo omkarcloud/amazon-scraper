@@ -106,14 +106,16 @@ def seller(action):
                 api('PUT','/inventory/v1/inventory_item/'+sku,item)
                 try: d=api('POST','/inventory/v1/offer',offer)
                 except Exception as e: raise ValueError('Inventory item created but offer creation failed. Inspect SKU before retrying.') from e
-            elif action=='update_unpublished':
-                sku=p['sku']; found=find_unpublished(sku)
+            elif action in ('update_unpublished','revise_published'):
+                sku=p['sku']; expected='PUBLISHED' if action=='revise_published' else 'UNPUBLISHED'
+                found=api('GET','/inventory/v1/offer/'+ident(p['offer_id'])) if action=='revise_published' else find_unpublished(sku)
                 if not found: raise ValueError('No existing unpublished UK item found for this SKU')
                 oid=found['offerId']; path='/inventory/v1/offer/'+ident(oid)
                 offer=api('GET',path)
-                if offer.get('status')!='UNPUBLISHED' or offer.get('sku')!=sku or offer.get('marketplaceId')!='EBAY_GB': raise ValueError('Item status changed; update blocked')
+                if offer.get('status')!=expected or offer.get('sku')!=sku or offer.get('marketplaceId')!='EBAY_GB' or offer.get('format')!='FIXED_PRICE': raise ValueError('Item status changed; update blocked')
                 ipath='/inventory/v1/inventory_item/'+ident(sku)
                 old=api('GET',ipath); changes=p['item']; requested=p['offer']
+                if action=='revise_published' and (old.get('inventoryItemGroupKeys') or offer.get('listing',{}).get('listingId') is None): raise ValueError('Only single SKU active listings can be revised here')
                 item={k:v for k,v in old.items() if k in ('availability','condition','conditionDescription','conditionDescriptors','packageWeightAndSize','product')}
                 item['product']={**item.get('product',{}),**changes['product']}
                 q=quantity(requested['availableQuantity'])
@@ -121,13 +123,14 @@ def seller(action):
                 body={k:v for k,v in offer.items() if k in ('availableQuantity','categoryId','charity','extendedProducerResponsibility','format','hideBuyerDetails','includeCatalogProductDetails','listingDescription','listingDuration','listingPolicies','lotSize','marketplaceId','merchantLocationKey','pricingSummary','quantityLimitPerBuyer','regulatory','secondaryCategoryId','storeCategoryNames','tax')}
                 body.update({k:requested[k] for k in ('categoryId','merchantLocationKey','listingPolicies')})
                 body['listingPolicies']={**offer.get('listingPolicies',{}),**requested['listingPolicies']}
+                body['listingDescription']=item['product'].get('description',body.get('listingDescription',''))
                 body['availableQuantity']=q
                 body['pricingSummary']={**offer.get('pricingSummary',{}),'price':money(requested['pricingSummary']['price']['value'])}
                 normalize_aspects(item['product'])
                 api('PUT',ipath,item)
                 try: api('PUT',path,body)
-                except Exception as e: raise ValueError('Inventory information updated, but unpublished item settings update failed. Review and retry update; do not create another item. '+str(e)) from e
-                d={'offerId':oid,'sku':sku,'status':'UNPUBLISHED','success':True}
+                except Exception as e: raise ValueError('Inventory information updated, but listing settings update failed. Review and retry update; do not create another item. '+str(e)) from e
+                d={'offerId':oid,'sku':sku,'status':expected,'success':True}
             elif action in ('publish','delete_unpublished','end_listing'):
                 path='/inventory/v1/offer/'+ident(p['offer_id'])
                 o=api('GET',path)
