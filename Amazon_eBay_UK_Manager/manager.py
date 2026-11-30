@@ -249,7 +249,11 @@ def local_data(action):
     if request.headers.get('Origin') not in ('http://localhost:8001','http://127.0.0.1:8001'):
         response.status=403; return json.dumps({'error':'Local dashboard origin required'})
     try:
-        p=request.json or {}
+        # Read the full catalogue without Bottle's small JSON parser limit.
+        if request.content_length > 100*1024*1024:
+            raise ValueError('Catalogue request exceeds 100 MB')
+        p=json.load(request.body)
+        if not isinstance(p,dict): raise ValueError('Expected a JSON object')
         with db_connect() as db:
             if action=='load':
                 db.execute('BEGIN')
@@ -279,7 +283,8 @@ def local_data(action):
             raise ValueError('Unknown local data action')
     except Exception as exc:
         response.status=400
-        return json.dumps({'error':str(exc) if isinstance(exc,ValueError) else 'Local database operation failed'})
+        print('Local database error:',type(exc).__name__,str(exc),flush=True)
+        return json.dumps({'error':type(exc).__name__+': '+str(exc) if isinstance(exc,(ValueError,sqlite3.Error)) else 'Local database operation failed ('+type(exc).__name__+'); see server console'})
 try:
     if not any((DATA_DIR/'backups').glob(datetime.now(timezone.utc).strftime('%Y%m%d')+'*.sqlite3')):
         backup_db()
