@@ -222,6 +222,70 @@ def access_probe(name):
         return json.dumps({'status':'failed','detail':'Unknown diagnostic'})
     return json.dumps(probe_api(name))
 
+# Local business data only; eBay reference data remains live.
+import sqlite3
+from datetime import datetime, timezone
+DATA_DIR=Path(os.environ.get('LOCALAPPDATA',str(Path.home())))/'Amazon_eBay_UK_Manager_Data'
+DATA_DIR.mkdir(parents=True,exist_ok=True)
+DB=DATA_DIR/'business.sqlite3'
+def db_connect():
+    return sqlite3.connect(DB,timeout=15)
+def init_db():
+    with db_connect() as db:
+        db.execute('CREATE TABLE IF NOT EXISTS catalogue (asin TEXT PRIMARY KEY, payload TEXT NOT NULL, updated TEXT NOT NULL)')
+        db.execute('CREATE TABLE IF NOT EXISTS catalogue_state (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL)')
+        db.execute('INSERT OR IGNORE INTO catalogue_state VALUES (1,0)')
+        db.execute('CREATE TABLE IF NOT EXISTS activity (id INTEGER PRIMARY KEY, created TEXT NOT NULL, message TEXT NOT NULL)')
+init_db()
+def backup_db():
+    folder=DATA_DIR/'backups'; folder.mkdir(exist_ok=True)
+    target=folder/(datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%f')+'.sqlite3')
+    with db_connect() as src, sqlite3.connect(target) as dst: src.backup(dst)
+    return target.name
+@route('/local-data/<action>',method='POST')
+def local_data(action):
+    response.content_type='application/json'
+    response.set_header('Cache-Control','no-store')
+    if request.headers.get('Origin') not in ('http://localhost:8001','http://127.0.0.1:8001'):
+        response.status=403; return json.dumps({'error':'Local dashboard origin required'})
+    try:
+        p=request.json or {}
+        with db_connect() as db:
+            if action=='load':
+                db.execute('BEGIN')
+                rev=db.execute('SELECT revision FROM catalogue_state WHERE id=1').fetchone()[0]
+                return json.dumps({'revision':rev,'catalogue':{k:json.loads(v) for k,v in db.execute('SELECT asin,payload FROM catalogue')}})
+            if action=='save':
+                data=p.get('catalogue')
+                if not isinstance(data,dict) or len(data)>20000 or any(not re.fullmatch(r'[A-Za-z0-9]{10}',k) or not isinstance(v,dict) for k,v in data.items()):
+                    raise ValueError('Invalid catalogue data')
+                db.execute('BEGIN IMMEDIATE')
+                rev=db.execute('SELECT revision FROM catalogue_state WHERE id=1').fetchone()[0]
+                if p.get('revision')!=rev:
+                    response.status=409; return json.dumps({'error':'Catalogue changed in another tab. Reload before saving.'})
+                now=datetime.now(timezone.utc).isoformat()
+                db.execute('DELETE FROM catalogue')
+                db.executemany('INSERT INTO catalogue VALUES (?,?,?)',[(k,json.dumps(v,ensure_ascii=False),now) for k,v in data.items()])
+                db.execute('UPDATE catalogue_state SET revision=revision+1 WHERE id=1')
+                return json.dumps({'revision':rev+1,'count':len(data)})
+            if action=='activity':
+                msg=str(p.get('message',''))[:2000]
+                db.execute('INSERT INTO activity(created,message) VALUES (?,?)',(datetime.now(timezone.utc).isoformat(),msg))
+                return json.dumps({'saved':True})
+            if action=='history':
+                return json.dumps({'entries':db.execute('SELECT created,message FROM activity ORDER BY id DESC LIMIT 200').fetchall()})
+            if action=='backup':
+                return json.dumps({'backup':backup_db()})
+            raise ValueError('Unknown local data action')
+    except Exception as exc:
+        response.status=400
+        return json.dumps({'error':str(exc) if isinstance(exc,ValueError) else 'Local database operation failed'})
+try:
+    if not any((DATA_DIR/'backups').glob(datetime.now(timezone.utc).strftime('%Y%m%d')+'*.sqlite3')):
+        backup_db()
+except Exception:
+    print('Startup database backup failed; use manual backup in Settings.')
+
 if __name__=='__main__':
     server=wsgi.Server(('127.0.0.1',8001),default_app(),numthreads=8)
     threading.Timer(2,lambda:webbrowser.open('http://127.0.0.1:8001/manager')).start()
