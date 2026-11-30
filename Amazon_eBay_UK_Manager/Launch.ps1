@@ -12,7 +12,11 @@ $py="$work\.venv\Scripts\python.exe"
 Copy-Item "$PSScriptRoot\seller_operations.py" "$work\seller_operations.py" -Force
 Copy-Item "$PSScriptRoot\seller_oauth.py" "$work\seller_oauth.py" -Force
 Copy-Item "$PSScriptRoot\manager.py" "$work\manager.py" -Force
+$listener=Get-NetTCPConnection -LocalPort 8001 -State Listen -ErrorAction SilentlyContinue
+if ($listener) { throw 'Port 8001 is already in use. Close the previous manager server before launching again.' }
 Copy-Item "$PSScriptRoot\manager.html" "$work\manager.html" -Force
+Write-Host "Frontend source: $PSScriptRoot\manager.html"
+Write-Host "Frontend version: $([regex]::Match((Get-Content -LiteralPath "$work\manager.html" -Raw),'<title>(.*?)</title>').Groups[1].Value)"
 & $py -m pip install -r "$work\requirements.txt"
 if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
 $credentialDir=Join-Path $env:LOCALAPPDATA 'Amazon_eBay_UK_Manager_Config'
