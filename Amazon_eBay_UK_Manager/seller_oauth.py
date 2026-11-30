@@ -4,7 +4,7 @@ from bottle import route, request, response
 LOCK=threading.RLock()
 pending={}
 tokens={}
-SCOPE='https://api.ebay.com/oauth/api_scope/sell.inventory.readonly'
+SCOPE=' '.join('https://api.ebay.com/oauth/api_scope/'+x for x in ('sell.inventory','sell.account.readonly','sell.fulfillment'))
 def config():
     vals=[os.getenv(k,'').strip() for k in ('EBAY_CLIENT_ID','EBAY_CLIENT_SECRET','EBAY_RUNAME')]
     if any(not v or v.startswith('YOUR_') for v in vals):
