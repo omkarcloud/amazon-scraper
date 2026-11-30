@@ -5,7 +5,7 @@ LOCK=threading.RLock()
 pending={}
 tokens={}
 callback_status={'state':'idle'}
-SCOPE=' '.join('https://api.ebay.com/oauth/api_scope/'+x for x in ('sell.inventory','sell.account.readonly','sell.fulfillment'))
+SCOPE='https://api.ebay.com/oauth/api_scope '+ ' '.join('https://api.ebay.com/oauth/api_scope/'+x for x in ('sell.inventory','sell.account.readonly','sell.fulfillment','sell.analytics.readonly','sell.finances','sell.marketing.readonly','commerce.catalog.readonly','sell.stores.readonly','commerce.notification.subscription.readonly'))
 def config():
     vals=[os.getenv(k,'').strip() for k in ('EBAY_CLIENT_ID','EBAY_CLIENT_SECRET','EBAY_RUNAME')]
     if any(not v or v.startswith('YOUR_') for v in vals):
