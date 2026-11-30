@@ -291,6 +291,57 @@ try:
 except Exception:
     print('Startup database backup failed; use manual backup in Settings.')
 
+
+# Read-only Trading API listing snapshot, separate from Inventory API items.
+with db_connect() as db:
+    db.execute('CREATE TABLE IF NOT EXISTS ebay_listing_snapshot (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL, updated TEXT NOT NULL)')
+listing_lock=threading.Lock()
+def trading_active_page(page):
+    import xml.etree.ElementTree as ET
+    ns={'e':'urn:ebay:apis:eBLBaseComponents'}
+    body=('<?xml version="1.0" encoding="utf-8"?><GetMyeBaySellingRequest xmlns="urn:ebay:apis:eBLBaseComponents"><ActiveList><Include>true</Include><Pagination><EntriesPerPage>100</EntriesPerPage><PageNumber>'+str(page)+'</PageNumber></Pagination></ActiveList></GetMyeBaySellingRequest>').encode()
+    req=urllib.request.Request(BASE+'/ws/api.dll',data=body,headers={'X-EBAY-API-IAF-TOKEN':seller_oauth.access_token(),'X-EBAY-API-CALL-NAME':'GetMyeBaySelling','X-EBAY-API-SITEID':'3','X-EBAY-API-COMPATIBILITY-LEVEL':'1423','Content-Type':'text/xml'})
+    with urllib.request.urlopen(req,timeout=60) as res: root=ET.fromstring(res.read())
+    if root.findtext('e:Ack',namespaces=ns) not in ('Success','Warning'):
+        raise ValueError('Trading API error: '+', '.join(x.text or '' for x in root.findall('e:Errors/e:ErrorCode',ns)))
+    active=root.find('e:ActiveList',ns)
+    if active is None: raise ValueError('Active listing response missing')
+    rows=[]
+    for item in active.findall('e:ItemArray/e:Item',ns):
+        def val(path): return item.findtext('/'.join('e:'+x for x in path.split('/')),namespaces=ns)
+        price=item.find('e:SellingStatus/e:CurrentPrice',ns)
+        rows.append({'id':val('ItemID'),'sku':val('SKU'),'title':val('Title'),'price':price.text if price is not None else None,'currency':price.get('currencyID') if price is not None else None,'quantity':val('QuantityAvailable'),'listed_quantity':val('Quantity'),'sold':val('SellingStatus/QuantitySold'),'status':val('SellingStatus/ListingStatus'),'site':val('Site'),'category':val('PrimaryCategory/CategoryID'),'url':val('ListingDetails/ViewItemURL'),'variations':item.find('e:Variations',ns) is not None})
+    pages=active.findtext('e:PaginationResult/e:TotalNumberOfPages',namespaces=ns)
+    if pages is None: raise ValueError('Pagination information missing')
+    return rows,int(pages)
+@route('/existing-listings/<action>',method='POST')
+def existing_listings(action):
+    response.content_type='application/json'
+    response.set_header('Cache-Control','no-store')
+    if request.headers.get('Origin') not in ('http://localhost:8001','http://127.0.0.1:8001'):
+        response.status=403; return json.dumps({'error':'Local dashboard origin required'})
+    try:
+        if action=='load':
+            with db_connect() as db: row=db.execute('SELECT payload,updated FROM ebay_listing_snapshot WHERE id=1').fetchone()
+            return json.dumps({'rows':json.loads(row[0]) if row else [],'updated':row[1] if row else None})
+        if action!='import': raise ValueError('Unknown listing action')
+        if not listing_lock.acquire(blocking=False): raise ValueError('Import already running')
+        try:
+            rows,pages=trading_active_page(1)
+            if pages>500: raise ValueError('Import exceeds 500 page safety limit')
+            for page in range(2,pages+1):
+                more,total=trading_active_page(page)
+                if total!=pages: raise ValueError('Listing count changed during import; retry')
+                rows.extend(more)
+            if any(not x['id'] for x in rows) or len({x['id'] for x in rows})!=len(rows): raise ValueError('Incomplete or duplicate listing IDs; retry')
+            now=datetime.now(timezone.utc).isoformat()
+            with db_connect() as db: db.execute('INSERT OR REPLACE INTO ebay_listing_snapshot VALUES (1,?,?)',(json.dumps(rows),now))
+            return json.dumps({'rows':rows,'updated':now})
+        finally: listing_lock.release()
+    except Exception as exc:
+        response.status=400
+        return json.dumps({'error':str(exc) if isinstance(exc,(ValueError,sqlite3.Error,urllib.error.HTTPError)) else 'Listing import failed: '+type(exc).__name__})
+
 if __name__=='__main__':
     server=wsgi.Server(('127.0.0.1',8001),default_app(),numthreads=8)
     threading.Timer(2,lambda:webbrowser.open('http://127.0.0.1:8001/manager')).start()
