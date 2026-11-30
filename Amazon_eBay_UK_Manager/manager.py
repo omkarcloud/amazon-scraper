@@ -1,4 +1,4 @@
-import os,json,gzip,time,re,base64,urllib.request,urllib.parse,threading,webbrowser
+import os,json,gzip,time,re,base64,urllib.request,urllib.parse,urllib.error,threading,webbrowser
 from pathlib import Path
 from bottle import route,request,response,static_file,default_app
 from cheroot import wsgi
@@ -45,8 +45,7 @@ import routes
 import seller_oauth
 import seller_operations
 ROOT=Path(__file__).resolve().parent
-DATA=Path(os.environ.get('EBAY_DATABASE_PATH') or str(ROOT/'data'/'ebay')).expanduser().resolve(); DATA.mkdir(parents=True,exist_ok=True)
-print('eBay database folder:', DATA)
+print('eBay API first mode: temporary memory cache; no bulk database required')
 lock=threading.RLock(); token=None; expiry=0
 BASE='https://api.ebay.com'; TAX='/commerce/taxonomy/v1'
 def call(path,params=None):
@@ -59,31 +58,45 @@ def call(path,params=None):
             with urllib.request.urlopen(req,timeout=60) as r: t=json.load(r)
             token=t['access_token']; expiry=time.time()+t['expires_in']-120
     req=urllib.request.Request(BASE+path+('?' + urllib.parse.urlencode(params) if params else ''),headers={'Authorization':'Bearer '+token,'Accept':'application/json'})
-    with urllib.request.urlopen(req,timeout=600) as r: b=r.read()
+    for attempt in range(3):
+        with lock: STATS['requests']+=1
+        try:
+            with urllib.request.urlopen(req,timeout=60) as r: b=r.read()
+            break
+        except urllib.error.HTTPError as exc:
+            with lock: STATS['errors']+=1
+            if exc.code not in (429,500,502,503,504) or attempt==2: raise ValueError('eBay API HTTP '+str(exc.code)+'; retry later or check credentials and API limits.')
+            delay=exc.headers.get('Retry-After','')
+            time.sleep(min(30,int(delay)) if delay.isdigit() else 2**attempt)
+        except (urllib.error.URLError,TimeoutError):
+            with lock: STATS['errors']+=1
+            if attempt==2: raise ValueError('eBay API network request failed. Check internet connection.')
+            time.sleep(2**attempt)
     return json.loads(gzip.decompress(b) if b.startswith(b'\x1f\x8b') else b)
-def cached(name,loader,refresh=False):
-    p=DATA/(name+'.json')
+CACHE={}
+STATS={'requests':0,'cache_hits':0,'errors':0}
+def cached(name,loader,refresh=False,ttl=86400):
     with lock:
-        if p.exists() and not refresh: return json.loads(p.read_text(encoding='utf-8'))
-        d=loader(); tmp=p.with_suffix('.tmp'); tmp.write_text(json.dumps(d,ensure_ascii=False),encoding='utf-8'); tmp.replace(p); return d
-def tree(refresh=False): return cached('metadata',lambda:call(TAX+'/get_default_category_tree_id',{'marketplace_id':'EBAY_GB'}),refresh)['categoryTreeId']
+        entry=CACHE.get(name)
+        if entry and not refresh and time.monotonic()<entry[0]:
+            STATS['cache_hits']+=1
+            return entry[1]
+        d=loader()
+        if len(CACHE)>=256: CACHE.pop(next(iter(CACHE)))
+        CACHE[name]=(time.monotonic()+ttl,d)
+        return d
+def tree(refresh=False): return cached('tree',lambda:call(TAX+'/get_default_category_tree_id',{'marketplace_id':'EBAY_GB'}),refresh)['categoryTreeId']
 def tax(method='',params=None): return call(TAX+'/category_tree/'+str(tree())+('/'+method if method else ''),params)
 def cid(v):
     v=str(v)
     if not v.isdigit(): raise ValueError('Invalid category ID')
     return v
-def aspects(c):
+def aspects(c,refresh=False):
     c=cid(c)
-    def load():
-        p=DATA/'uk_item_specifics.json'
-        if p.exists():
-            for item in json.loads(p.read_text(encoding='utf-8')).get('categoryAspects',[]):
-                if str(item.get('category',{}).get('categoryId'))==c: return {'aspects':item['aspects']}
-        return tax('get_item_aspects_for_category',{'category_id':c})
-    return cached('aspects_'+c,load)
-def conditions(c=None,refresh=False):
-    c=cid(c) if c else None
-    return cached('conditions_'+c if c else 'uk_condition_policies',lambda:call('/sell/metadata/v1/marketplace/EBAY_GB/get_item_condition_policies',{'filter':'categoryIds:{'+c+'}'} if c else None),refresh)
+    return cached('aspects_'+c,lambda:tax('get_item_aspects_for_category',{'category_id':c}),refresh)
+def conditions(c,refresh=False):
+    c=cid(c)
+    return cached('conditions_'+c,lambda:call('/sell/metadata/v1/marketplace/EBAY_GB/get_item_condition_policies',{'filter':'categoryIds:{'+c+'}'}),refresh)
 ALIASES={'Brand':'brand_name brand','Model':'model_name model_number item_model_number model','Unit Quantity':'unit_count','Unit Type':'unit_count_type','Item Weight':'item_weight product_weight','Features':'other_special_features_of_the_product special_feature special_features features','Location':'target_use_body_part body_part','Main Purpose':'benefits product_benefits','Material':'material_type material','MPN':'manufacturer_part_number part_number mpn','Type':'product_type item_form','Suitable For':'recommended_uses_for_product suitable_for','Colour':'colour color','Number of Items':'number_of_items','Size':'size size_name','Country of Origin':'country_of_origin','Number in Pack':'number_in_pack number_of_pieces'}
 ALIASES.update({'Formulation':'item_form formulation','Skin Type':'skin_type','Main Purpose':'benefits product_benefits','Body Area':'target_use_body_part use_for body_part recommended_uses_for_product','Location':'target_use_body_part use_for body_part','Scent':'scent_name scent','Volume':'item_volume volume','Size':'size size_name package_size_name','Features':'other_special_features_of_the_product special_feature special_features features material_features material_type_free','Type':'item_type_name product_type item_form','Manufacturer':'manufacturer','UPC':'upc','EAN':'ean','Ingredients':'ingredients'})
 def norm(s): return re.sub(r'[^a-z0-9]+','_',str(s).lower()).strip('_')
@@ -134,13 +147,23 @@ def endpoint(action):
     response.content_type='application/json'; response.set_header('Cache-Control','no-store')
     try:
         p=request.json or {}; c=p.get('category_id'); q=p.get('q','')
-        if action=='status': d={x.name:x.stat().st_size for x in DATA.glob('*.json')}
+        if action=='status':
+            with lock: d={'mode':'Live eBay API','cache_entries':len(CACHE),**STATS}
         elif action=='tree': d={'categoryTreeId':tree(True)}
-        elif action=='categories': d={'categoryTreeVersion':cached('uk_categories',lambda:tax(),True).get('categoryTreeVersion')}
-        elif action=='aspects': d={'categories':len(cached('uk_item_specifics',lambda:tax('fetch_item_aspects'),True).get('categoryAspects',[]))}; [x.unlink() for x in DATA.glob('aspects_*.json')]
-        elif action=='conditions': d={'categories':len(conditions(refresh=True).get('itemConditionPolicies',[]))}; [x.unlink() for x in DATA.glob('conditions_*.json')]
-        elif action=='suggest': d=tax('get_category_suggestions',{'q':q})
-        elif action=='map': d=mapping(p['product'],aspects(c)); d['conditions']=conditions(c); d['category_id']=cid(c)
+        elif action=='categories':
+            data=cached('category_tree',lambda:tax(),bool(p.get('refresh')),604800)
+            d={'categoryTreeVersion':data.get('categoryTreeVersion'),'rootCategoryNode':data.get('rootCategoryNode')}
+        elif action=='subtree': d=cached('subtree_'+cid(c),lambda:tax('get_category_subtree',{'category_id':cid(c)}),bool(p.get('refresh')))
+        elif action=='aspects': d=aspects(c,True)
+        elif action=='conditions': d=conditions(c,True)
+        elif action=='refresh':
+            with lock: CACHE.clear()
+            d={'message':'Temporary cache cleared. Next request retrieves live eBay data.'}
+        elif action=='suggest':
+            q=str(q).strip()
+            if not q: raise ValueError('Enter a product title or category search term.')
+            d=cached('suggest_'+q.lower(),lambda:tax('get_category_suggestions',{'q':q}),bool(p.get('refresh')))
+        elif action=='map': d=mapping(p['product'],aspects(c,bool(p.get('refresh')))); d['conditions']=conditions(c,bool(p.get('refresh'))); d['category_id']=cid(c)
         else: raise ValueError('Unknown action')
         return json.dumps(d,ensure_ascii=False)
     except Exception as e:
