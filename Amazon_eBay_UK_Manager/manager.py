@@ -125,7 +125,10 @@ def mapping(p,schema):
         elif con.get('aspectRequired'): missing.append(n)
     return {'mapped':out,'missing_required':missing,'review':review,'source_attributes':a}
 @route('/manager')
-def manager(): return static_file('manager.html',root=str(ROOT))
+def manager():
+    result=static_file('manager.html',root=str(ROOT))
+    result.set_header('Cache-Control','no-store, no-cache, must-revalidate')
+    return result
 @route('/ebay-manager/<action>',method='POST')
 def endpoint(action):
     response.content_type='application/json'; response.set_header('Cache-Control','no-store')
