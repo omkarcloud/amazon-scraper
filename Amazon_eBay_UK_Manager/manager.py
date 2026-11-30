@@ -325,7 +325,29 @@ def listing_detail(item_id):
     item=root.find('e:Item',ns)
     if root.findtext('e:Ack',namespaces=ns) not in ('Success','Warning') or item is None: raise ValueError('GetItem failed')
     def val(path): return item.findtext('/'.join('e:'+x for x in path.split('/')),namespaces=ns)
-    return {'category':val('PrimaryCategory/CategoryID'),'site':val('Site'),'status':val('SellingStatus/ListingStatus'),'sold':val('SellingStatus/QuantitySold'),'specifics':{n.findtext('e:Name',namespaces=ns):[v.text for v in n.findall('e:Value',ns)] for n in item.findall('e:ItemSpecifics/e:NameValueList',ns) if n.findtext('e:Name',namespaces=ns)}}
+    return {'description':val('Description'),'title':val('Title'),'listing_type':val('ListingType'),'category':val('PrimaryCategory/CategoryID'),'site':val('Site'),'status':val('SellingStatus/ListingStatus'),'sold':val('SellingStatus/QuantitySold'),'specifics':{n.findtext('e:Name',namespaces=ns):[v.text for v in n.findall('e:Value',ns)] for n in item.findall('e:ItemSpecifics/e:NameValueList',ns) if n.findtext('e:Name',namespaces=ns)}}
+def revise_listing_description(item_id, description, previous):
+    import xml.etree.ElementTree as ET
+    current=listing_detail(item_id)
+    if current.get('status')!='Active' or current.get('listing_type')!='FixedPriceItem':
+        raise ValueError('Only active fixed price listings are supported here')
+    if current.get('description')!=previous:
+        raise ValueError('Live description changed; reopen editor before retrying')
+    ns='urn:ebay:apis:eBLBaseComponents'
+    root=ET.Element('ReviseFixedPriceItemRequest',xmlns=ns)
+    item=ET.SubElement(root,'Item')
+    ET.SubElement(item,'ItemID').text=item_id
+    ET.SubElement(item,'Description').text=description
+    req=urllib.request.Request(BASE+'/ws/api.dll',data=ET.tostring(root,encoding='utf-8',xml_declaration=True),headers={'X-EBAY-API-IAF-TOKEN':seller_oauth.access_token(),'X-EBAY-API-CALL-NAME':'ReviseFixedPriceItem','X-EBAY-API-SITEID':'3','X-EBAY-API-COMPATIBILITY-LEVEL':'1423','Content-Type':'text/xml'})
+    with urllib.request.urlopen(req,timeout=60) as res: result=ET.fromstring(res.read())
+    n={'e':ns}
+    if result.findtext('e:Ack',namespaces=n) not in ('Success','Warning'):
+        raise ValueError('eBay revision rejected: '+ '; '.join((e.findtext('e:ErrorCode',namespaces=n) or '')+' '+(e.findtext('e:LongMessage',namespaces=n) or '') for e in result.findall('e:Errors',n)))
+    try:
+        detail=listing_detail(item_id)
+    except Exception:
+        return {'accepted':True,'verified':False,'message':'eBay accepted revision but readback failed; reopen before retrying'}
+    return {'accepted':True,'verified':detail.get('description')==description,'detail':detail}
 @route('/existing-listings/<action>',method='POST')
 def existing_listings(action):
     response.content_type='application/json'
@@ -333,6 +355,16 @@ def existing_listings(action):
     if request.headers.get('Origin') not in ('http://localhost:8001','http://127.0.0.1:8001'):
         response.status=403; return json.dumps({'error':'Local dashboard origin required'})
     try:
+        if action=='revise_description':
+            p=json.load(request.body)
+            item_id=str(p.get('id',''))
+            description=p.get('description')
+            if not re.fullmatch(r'[0-9]{9,15}',item_id) or p.get('confirmed') is not True or not isinstance(description,str) or not description.strip() or len(description)>500000 or not isinstance(p.get('previous'),str): raise ValueError('Invalid or unconfirmed description revision')
+            with db_connect() as db:
+                row=db.execute('SELECT payload FROM ebay_listing_snapshot WHERE id=1').fetchone()
+            if not row or not any(x.get('id')==item_id for x in json.loads(row[0])): raise ValueError('Listing must be imported first')
+            with listing_lock:
+                return json.dumps(revise_listing_description(item_id,description,p['previous']))
         if action in ('local','detail'):
             p=json.load(request.body)
             item_id=str(p.get('id',''))
