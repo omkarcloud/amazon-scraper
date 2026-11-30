@@ -27,7 +27,12 @@ def seller(action):
         if request.headers.get('Origin') not in ('http://localhost:8001','http://127.0.0.1:8001'): raise ValueError('Local dashboard origin required')
         p=request.json or {}; offset=max(0,int(p.get('offset',0))); page={'limit':50,'offset':offset}
         if action=='inventory': d=api('GET','/inventory/v1/inventory_item',params=page)
-        elif action=='offers': d=api('GET','/inventory/v1/offer',params={'sku':p['sku'],'marketplace_id':'EBAY_GB','limit':50,'offset':offset})
+        elif action=='offers':
+            sku=p.get('sku','')
+            if not isinstance(sku,str) or not sku.strip() or len(sku.strip())>50: raise ValueError('Enter a valid SKU of up to 50 characters')
+            d=api('GET','/inventory/v1/offer',params={'sku':sku.strip(),'marketplace_id':'EBAY_GB','limit':50,'offset':offset})
+        elif action=='get_offer': d=api('GET','/inventory/v1/offer/'+ident(p['offer_id']))
+        elif action=='get_item': d=api('GET','/inventory/v1/inventory_item/'+ident(p['sku']))
         elif action=='orders': d=api('GET','/fulfillment/v1/order',params=page)
         elif action=='order': d=api('GET','/fulfillment/v1/order/'+ident(p['order_id']))
         elif action=='policies':
