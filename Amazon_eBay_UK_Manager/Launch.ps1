@@ -9,12 +9,24 @@ if (!(Test-Path "$work\.git")) {
 }
 if (!(Test-Path "$work\.venv\Scripts\python.exe")) { python -m venv "$work\.venv" }
 $py="$work\.venv\Scripts\python.exe"
+Copy-Item "$PSScriptRoot\seller_oauth.py" "$work\seller_oauth.py" -Force
 Copy-Item "$PSScriptRoot\manager.py" "$work\manager.py" -Force
 Copy-Item "$PSScriptRoot\manager.html" "$work\manager.html" -Force
 & $py -m pip install -r "$work\requirements.txt"
 if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
-if (!$env:EBAY_CLIENT_ID) { $env:EBAY_CLIENT_ID=Read-Host 'eBay Production App ID' }
-if (!$env:EBAY_CLIENT_SECRET) { $s=Read-Host 'eBay Production Cert ID' -AsSecureString; $env:EBAY_CLIENT_SECRET=[System.Net.NetworkCredential]::new('', $s).Password }
+$credentialDir=Join-Path $env:LOCALAPPDATA 'Amazon_eBay_UK_Manager_Config'
+$credentialFile=Join-Path $credentialDir 'credentials.json'
+if (!(Test-Path $credentialFile)) {
+ New-Item -ItemType Directory -Path $credentialDir -Force | Out-Null
+ Copy-Item "$PSScriptRoot\credentials.example.json" $credentialFile
+ Start-Process notepad.exe -ArgumentList ('"' + $credentialFile + '"') -Wait
+}
+$config=Get-Content -LiteralPath $credentialFile -Raw -Encoding UTF8 | ConvertFrom-Json
+foreach ($key in @('EBAY_CLIENT_ID','EBAY_CLIENT_SECRET','EBAY_RUNAME')) {
+ $value=[string]$config.$key
+ if ([string]::IsNullOrWhiteSpace($value) -or $value.StartsWith('YOUR_')) { throw "Fill $key in $credentialFile and launch again." }
+ [Environment]::SetEnvironmentVariable($key,$value.Trim(),'Process')
+}
 $env:PYTHONUTF8='1'
 Set-Location $work
 & $py manager.py
