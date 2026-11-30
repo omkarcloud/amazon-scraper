@@ -168,6 +168,60 @@ def endpoint(action):
         return json.dumps(d,ensure_ascii=False)
     except Exception as e:
         response.status=400; return json.dumps({'error':str(e)})
+# Fixed, read-only diagnostic requests. Never accept arbitrary URLs or methods.
+API_PROBES={
+    'taxonomy':('app',TAX+'/get_default_category_tree_id',{'marketplace_id':'EBAY_GB'}),
+    'metadata':('app','/sell/metadata/v1/marketplace/EBAY_GB/get_item_condition_policies',{'filter':'categoryIds:{9355}'}),
+    'inventory':('seller','/sell/inventory/v1/inventory_item',{'limit':1}),
+    'account':('seller','/sell/account/v1/fulfillment_policy',{'marketplace_id':'EBAY_GB'}),
+    'fulfillment':('seller','/sell/fulfillment/v1/order',{'limit':1}),
+    'finances':('seller','/sell/finances/v1/transaction',{'limit':1}),
+    'analytics':('seller','/sell/analytics/v1/seller_standards_profile',{}),
+    'marketing':('seller','/sell/marketing/v1/ad_campaign',{'limit':1}),
+    'notification':('seller','/commerce/notification/v1/subscription',{'limit':10}),
+    'catalog':('app','/commerce/catalog/v1_beta/product_summary/search',{'q':'hair mask','limit':1}),
+}
+def probe_api(name):
+    import xml.etree.ElementTree as ET
+    started=time.monotonic()
+    try:
+        if name=='trading':
+            body=b'<?xml version="1.0" encoding="utf-8"?><GetMyeBaySellingRequest xmlns="urn:ebay:apis:eBLBaseComponents"><ActiveList><Include>true</Include><Pagination><EntriesPerPage>1</EntriesPerPage><PageNumber>1</PageNumber></Pagination></ActiveList></GetMyeBaySellingRequest>'
+            req=urllib.request.Request(BASE+'/ws/api.dll',data=body,headers={'X-EBAY-API-IAF-TOKEN':seller_oauth.access_token(),'X-EBAY-API-CALL-NAME':'GetMyeBaySelling','X-EBAY-API-SITEID':'3','X-EBAY-API-COMPATIBILITY-LEVEL':'1423','Content-Type':'text/xml'})
+            with urllib.request.urlopen(req,timeout=30) as res: root=ET.fromstring(res.read())
+            ns={'e':'urn:ebay:apis:eBLBaseComponents'}
+            ack=root.findtext('e:Ack',namespaces=ns)
+            if ack not in ('Success','Warning'):
+                codes=[x.text for x in root.findall('e:Errors/e:ErrorCode',ns)]
+                return {'status':'failed','detail':'Trading API response: '+str(ack)+'; codes: '+', '.join(codes)}
+        else:
+            kind,path,params=API_PROBES[name]
+            if kind=='app':
+                call(path,params)
+            else:
+                req=urllib.request.Request(BASE+path+('?' + urllib.parse.urlencode(params) if params else ''),headers={'Authorization':'Bearer '+seller_oauth.access_token(),'Accept':'application/json','X-EBAY-C-MARKETPLACE-ID':'EBAY_GB'})
+                with urllib.request.urlopen(req,timeout=30) as res: json.load(res)
+        return {'status':'available','detail':'Read request successful','elapsed_ms':round((time.monotonic()-started)*1000)}
+    except urllib.error.HTTPError as exc:
+        return {'status':{401:'authentication_required',403:'access_denied',429:'rate_limited'}.get(exc.code,'failed'),'detail':'HTTP '+str(exc.code)}
+    except ValueError as exc:
+        return {'status':'authentication_required' if 'Connect to eBay' in str(exc) else 'failed','detail':str(exc)}
+    except (urllib.error.URLError,TimeoutError):
+        return {'status':'network_error','detail':'Network request failed or timed out'}
+    except Exception:
+        return {'status':'failed','detail':'Unexpected API response; check endpoint requirements'}
+@route('/ebay-access/<name>',method='POST')
+def access_probe(name):
+    response.content_type='application/json'
+    response.set_header('Cache-Control','no-store')
+    if request.headers.get('Origin') not in ('http://localhost:8001','http://127.0.0.1:8001'):
+        response.status=403
+        return json.dumps({'status':'access_denied','detail':'Local dashboard origin required'})
+    if name not in API_PROBES and name!='trading':
+        response.status=400
+        return json.dumps({'status':'failed','detail':'Unknown diagnostic'})
+    return json.dumps(probe_api(name))
+
 if __name__=='__main__':
     server=wsgi.Server(('127.0.0.1',8001),default_app(),numthreads=8)
     threading.Timer(2,lambda:webbrowser.open('http://127.0.0.1:8001/manager')).start()
