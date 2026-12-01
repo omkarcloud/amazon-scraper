@@ -179,7 +179,6 @@ API_PROBES={
     'analytics':('seller','/sell/analytics/v1/seller_standards_profile',{}),
     'marketing':('seller','/sell/marketing/v1/ad_campaign',{'limit':1}),
     'notification':('seller','/commerce/notification/v1/subscription',{'limit':10}),
-    'catalog':('app','/commerce/catalog/v1_beta/product_summary/search',{'q':'hair mask','limit':1}),
 }
 def probe_api(name):
     import xml.etree.ElementTree as ET
@@ -196,14 +195,7 @@ def probe_api(name):
                 return {'status':'failed','detail':'Trading API response: '+str(ack)+'; codes: '+', '.join(codes)}
         else:
             kind,path,params=API_PROBES[name]
-            if name=='catalog':
-                # Catalog selling applications require a specifically scoped app token.
-                a,b,_=seller_oauth.config()
-                token_req=urllib.request.Request(BASE+'/identity/v1/oauth2/token',data=urllib.parse.urlencode({'grant_type':'client_credentials','scope':'https://api.ebay.com/oauth/api_scope/sell.inventory'}).encode(),headers={'Authorization':'Basic '+base64.b64encode((a+':'+b).encode()).decode(),'Content-Type':'application/x-www-form-urlencoded'})
-                with urllib.request.urlopen(token_req,timeout=30) as res: catalog_token=json.load(res)['access_token']
-                req=urllib.request.Request(BASE+path+'?'+urllib.parse.urlencode(params),headers={'Authorization':'Bearer '+catalog_token,'Accept':'application/json','X-EBAY-C-MARKETPLACE-ID':'EBAY_GB'})
-                with urllib.request.urlopen(req,timeout=30) as res: json.load(res)
-            elif kind=='app':
+            if kind=='app':
                 call(path,params)
             else:
                 req=urllib.request.Request(BASE+path+('?' + urllib.parse.urlencode(params) if params else ''),headers={'Authorization':'Bearer '+seller_oauth.access_token(),'Accept':'application/json','X-EBAY-C-MARKETPLACE-ID':'EBAY_GB'})
@@ -225,7 +217,6 @@ def probe_api(name):
             pass
         if name=='finances' and exc.code==403: detail+=' | UK/EU Finances API requires digital signatures; signing is not configured.'
         if name=='notification' and exc.code==409: detail+=' | Review subscription type and OAuth scope in eBay Developer settings.'
-        if name=='catalog' and exc.code==403: detail+=' | Catalog access may require application entitlement; check Application Keys and API permissions.'
         return {'status':{401:'authentication_required',403:'access_denied',409:'conflict',429:'rate_limited'}.get(exc.code,'failed'),'detail':detail}
     except ValueError as exc:
         return {'status':'authentication_required' if 'Connect to eBay' in str(exc) else 'failed','detail':str(exc)}
