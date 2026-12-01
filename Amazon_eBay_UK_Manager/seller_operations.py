@@ -83,7 +83,14 @@ def seller(action):
             o=find_unpublished(p['sku']); d={'found':bool(o),'offer':o}
         elif action=='get_offer': d=api('GET','/inventory/v1/offer/'+ident(p['offer_id']))
         elif action=='get_item': d=api('GET','/inventory/v1/inventory_item/'+ident(p['sku']))
-        elif action=='orders': d=api('GET','/fulfillment/v1/order',params=page)
+        elif action=='orders':
+            from datetime import datetime, timedelta, timezone
+            days=int(p.get('days',90))
+            if days not in (7,30,90): raise ValueError('Order period must be 7, 30 or 90 days')
+            if days<90:
+                since=(datetime.now(timezone.utc)-timedelta(days=days)).isoformat(timespec='milliseconds').replace('+00:00','Z')
+                page['filter']='creationdate:['+since+'..]'
+            d=api('GET','/fulfillment/v1/order',params=page)
         elif action=='order': d=api('GET','/fulfillment/v1/order/'+ident(p['order_id']))
         elif action=='policies':
             d={k:api('GET','/account/v1/'+k,params={'marketplace_id':'EBAY_GB'}) for k in ('payment_policy','return_policy','fulfillment_policy')}
