@@ -584,6 +584,63 @@ def stock_sync_check():
     finally:
         stock_sync_lock.release()
 
+
+@route('/existing-listings/end_selected',method='POST')
+def end_selected_listing():
+    response.content_type='application/json'
+    response.set_header('Cache-Control','no-store')
+    if request.headers.get('Origin') not in ('http://localhost:8001','http://127.0.0.1:8001'):
+        response.status=403; return json.dumps({'error':'Local dashboard origin required'})
+    if not stock_sync_lock.acquire(blocking=False):
+        response.status=409; return json.dumps({'error':'Stock synchronisation is running; stop it first'})
+    try:
+        p=request.json or {}; lid=str(p.get('id',''))
+        if p.get('confirmed') is not True or not re.fullmatch(r'[0-9]{9,15}',lid):
+            raise ValueError('Explicit confirmation and a valid listing ID required')
+        if p.get('reason') not in ('NotAvailable','LostOrBroken','Incorrect','OtherListingError'):
+            raise ValueError('Select the actual reason for ending the listing')
+        with listing_lock:
+            with db_connect() as db:
+                row=db.execute('SELECT payload FROM ebay_listing_snapshot WHERE id=1').fetchone()
+            matches=[x for x in json.loads(row[0]) if x.get('id')==lid] if row else []
+            if len(matches)!=1: raise ValueError('Listing must be imported first')
+            live=sync_live_listing(lid)
+            if live['sku']!=str(matches[0].get('sku') or ''): raise ValueError('Live SKU changed; refresh first')
+            out,n=sync_trading('GetUser',{})
+            if not live['seller'] or out.findtext('e:User/e:UserID',namespaces=n)!=live['seller']:
+                raise ValueError('Listing ownership not verified')
+            offer=sync_offer(lid,live['sku'])
+            if offer:
+                item=seller_operations.api('GET','/inventory/v1/inventory_item/'+seller_operations.ident(live['sku']))
+                if item.get('inventoryItemGroupKeys'): raise ValueError('Grouped inventory listing requires manual review')
+            if sync_live_listing(lid)!=live: raise ValueError('Live listing changed; refresh first')
+            try:
+                if offer:
+                    path='/inventory/v1/offer/'+seller_operations.ident(offer['offerId'])
+                    seller_operations.api('POST',path+'/withdraw')
+                    after=seller_operations.api('GET',path)
+                    if after.get('status')!='UNPUBLISHED': raise ValueError('Withdrawal not verified')
+                else:
+                    sync_trading('EndFixedPriceItem',{'ItemID':lid,'EndingReason':p['reason']})
+                out,n=sync_trading('GetItem',{'ItemID':lid})
+                item=out.find('e:Item',n)
+                if item is None or item.findtext('e:ItemID',namespaces=n)!=lid or item.findtext('e:SellingStatus/e:ListingStatus',namespaces=n) not in ('Ended','Completed'):
+                    raise ValueError('Ended status not yet verified')
+            except Exception as exc:
+                raise ValueError('End request outcome not verified. Check Seller Hub and refresh before retrying: '+str(exc)) from exc
+            with db_connect() as db:
+                db.execute('BEGIN IMMEDIATE')
+                row=db.execute('SELECT payload FROM ebay_listing_snapshot WHERE id=1').fetchone()
+                rows=[x for x in json.loads(row[0]) if x.get('id')!=lid]
+                db.execute('UPDATE ebay_listing_snapshot SET payload=? WHERE id=1',(json.dumps(rows),))
+                db.execute('INSERT INTO activity(created,message) VALUES (?,?)',(datetime.now(timezone.utc).isoformat(),'Verified ended listing '+lid))
+            return json.dumps({'verified':True,'id':lid})
+    except Exception as exc:
+        response.status=400
+        return json.dumps({'error':str(exc)})
+    finally:
+        stock_sync_lock.release()
+
 if __name__=='__main__':
     server=wsgi.Server(('127.0.0.1',8001),default_app(),numthreads=8)
     threading.Timer(2,lambda:webbrowser.open('http://127.0.0.1:8001/manager')).start()
