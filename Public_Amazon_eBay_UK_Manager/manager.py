@@ -417,6 +417,173 @@ def existing_listings(action):
         response.status=400
         return json.dumps({'error':str(exc) if isinstance(exc,(ValueError,sqlite3.Error,urllib.error.HTTPError)) else 'Listing import failed: '+type(exc).__name__})
 
+
+# Opt-in quantity synchronisation. No EndItem, relist or publish operations.
+# Persistent journal records only quantities changed by this feature.
+with db_connect() as db:
+    db.execute('CREATE TABLE IF NOT EXISTS stock_sync_journal (id TEXT PRIMARY KEY, payload TEXT NOT NULL)')
+stock_sync_lock=threading.Lock()
+
+def sync_trading(name, fields):
+    import xml.etree.ElementTree as ET
+    ns='urn:ebay:apis:eBLBaseComponents'
+    root=ET.Element(name+'Request',xmlns=ns)
+    def add(parent, values):
+        for key,value in values.items():
+            child=ET.SubElement(parent,key)
+            if isinstance(value,dict): add(child,value)
+            else: child.text=str(value)
+    add(root,fields)
+    req=urllib.request.Request(BASE+'/ws/api.dll',data=ET.tostring(root,encoding='utf-8',xml_declaration=True),headers={'X-EBAY-API-IAF-TOKEN':seller_oauth.access_token(),'X-EBAY-API-CALL-NAME':name,'X-EBAY-API-SITEID':'3','X-EBAY-API-COMPATIBILITY-LEVEL':'1423','Content-Type':'text/xml'})
+    with urllib.request.urlopen(req,timeout=45) as res: out=ET.fromstring(res.read())
+    n={'e':ns}
+    if out.findtext('e:Ack',namespaces=n) not in ('Success','Warning'):
+        raise ValueError(name+' rejected: '+'; '.join((e.findtext('e:ErrorCode',namespaces=n) or '')+' '+(e.findtext('e:LongMessage',namespaces=n) or '') for e in out.findall('e:Errors',n)))
+    return out,n
+
+def sync_live_listing(lid):
+    out,n=sync_trading('GetItem',{'ItemID':lid,'DetailLevel':'ReturnAll'})
+    item=out.find('e:Item',n)
+    if item is None: raise ValueError('Listing not returned')
+    def v(path): return item.findtext('/'.join('e:'+s for s in path.split('/')),namespaces=n)
+    if v('ItemID')!=lid or v('Site')!='UK' or v('ListingType')!='FixedPriceItem' or v('ListingDuration')!='GTC' or v('SellingStatus/ListingStatus')!='Active' or item.find('e:Variations',n) is not None:
+        raise ValueError('Only active UK single-SKU fixed-price GTC listings supported')
+    total=v('Quantity'); sold=v('SellingStatus/QuantitySold')
+    if total is None or sold is None or int(total)<int(sold): raise ValueError('Live quantity unavailable')
+    return {'sku':v('SKU') or '', 'seller':v('Seller/UserID'), 'quantity':int(total)-int(sold),'tracking':v('InventoryTrackingMethod') or 'ItemID'}
+
+def sync_offer(lid, sku):
+    # Only use REST when the exact live listing ID is matched to a single UK offer.
+    # Never fall back to Trading on REST transport/permission errors.
+    if not sku: raise ValueError('Listing needs a SKU for safe routing')
+    try: d=seller_operations.api('GET','/inventory/v1/offer',params={'sku':sku,'limit':50,'offset':0})
+    except urllib.error.HTTPError as e:
+        if e.code==404: return None
+        raise
+    offers=d.get('offers',[])
+    if d.get('next') or int(d.get('total',len(offers)))>len(offers): raise ValueError('Ambiguous offers')
+    if not offers: return None
+    matches=[o for o in offers if str((o.get('listing') or {}).get('listingId'))==lid]
+    if len(offers)!=1 or len(matches)!=1: raise ValueError('SKU has other or ambiguous REST offers; no automatic change')
+    o=matches[0]
+    if o.get('sku')!=sku or o.get('marketplaceId')!='EBAY_GB' or o.get('status')!='PUBLISHED' or o.get('format')!='FIXED_PRICE' or not o.get('offerId'): raise ValueError('REST offer not eligible')
+    return o
+
+def sync_asin(value):
+    value=str(value or '').strip()
+    if re.fullmatch(r'[A-Za-z0-9]{10}',value): return value.upper()
+    u=urllib.parse.urlparse(value)
+    if u.scheme not in ('http','https') or u.hostname not in ('amazon.co.uk','www.amazon.co.uk'): return None
+    m=re.search(r'/(?:dp|gp/product)/([A-Za-z0-9]{10})(?:/|$)',u.path,re.I)
+    return m.group(1).upper() if m else None
+
+def sync_supplier(asin,postal):
+    params={'product':asin,'country':'UK'}
+    if postal: params['postal_code']=postal
+    req=urllib.request.Request('http://127.0.0.1:8001/products/details?'+urllib.parse.urlencode(params),headers={'Cache-Control':'no-cache','Accept':'application/json'})
+    with urllib.request.urlopen(req,timeout=120) as r: d=json.load(r)
+    if d.get('asin')!=asin or not d.get('title'): raise ValueError('Amazon product identity not verified')
+    a=d.get('availability') or {}
+    label=str(a.get('text') or '').strip().lower()
+    q=a.get('quantity_left')
+    if type(q) is not int or q<0: q=None
+    # Do not treat a generic "available" substring as proof of stock.
+    negative=bool(re.search(r'\b(?:currently unavailable|out of stock|temporarily unavailable|not available)\b',label))
+    positive=bool(re.search(r'\b(?:in stock|only [1-9][0-9]* left|usually ships)\b',label))
+    status=False if a.get('is_in_stock') is False and negative and not (q is not None and q>0) else True if a.get('is_in_stock') is True and positive and not negative and q!=0 else None
+    price=d.get('price') or {}
+    return {'asin':asin,'inStock':status,'quantity':q,'price':price.get('amount') if price.get('currency')=='GBP' else None,'checked':datetime.now(timezone.utc).isoformat(),'text':label}
+
+def sync_save(lid, record):
+    with db_connect() as db:
+        db.execute('INSERT OR REPLACE INTO stock_sync_journal VALUES (?,?)',(lid,json.dumps(record)))
+        db.execute('INSERT INTO activity(created,message) VALUES (?,?)',(datetime.now(timezone.utc).isoformat(),'Stock sync '+lid+': '+record.get('state','unknown')))
+
+@route('/stock-sync/check',method='POST')
+def stock_sync_check():
+    response.content_type='application/json'
+    response.set_header('Cache-Control','no-store')
+    if request.headers.get('Origin') not in ('http://localhost:8001','http://127.0.0.1:8001'):
+        response.status=403; return json.dumps({'error':'Local dashboard origin required'})
+    if not stock_sync_lock.acquire(blocking=False):
+        response.status=409; return json.dumps({'error':'Another stock synchronisation is running'})
+    try:
+        p=request.json or {}; lid=str(p.get('id','')); postal=str(p.get('postal','')).strip()
+        if p.get('confirmed') is not True or not re.fullmatch(r'[0-9]{9,15}',lid) or not re.fullmatch(r'[A-Za-z0-9 ]{0,10}',postal): raise ValueError('Invalid or unconfirmed stock sync')
+        with db_connect() as db:
+            row=db.execute('SELECT payload FROM ebay_listing_snapshot WHERE id=1').fetchone()
+            local=db.execute('SELECT payload FROM listing_local WHERE id=?',(lid,)).fetchone()
+            journal=db.execute('SELECT payload FROM stock_sync_journal WHERE id=?',(lid,)).fetchone()
+        matches=[x for x in json.loads(row[0]) if x.get('id')==lid] if row else []
+        if len(matches)!=1 or matches[0].get('variations') or str(matches[0].get('sku') or '').lower()=='stock': raise ValueError('Select an imported, non-variation, supplier-linked listing')
+        item=matches[0]; data=json.loads(local[0]) if local else {}; record=json.loads(journal[0]) if journal else {}
+        asin=sync_asin(data.get('asin') if 'asin' in data else item.get('sku'))
+        if not asin: raise ValueError('No verified Amazon link')
+        first=sync_supplier(asin,postal)
+        with db_connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row=db.execute('SELECT payload FROM listing_local WHERE id=?',(lid,)).fetchone()
+            current=json.loads(row[0]) if row else {}
+            if sync_asin(current.get('asin') if 'asin' in current else item.get('sku'))!=asin: raise ValueError('Amazon link changed')
+            current['supplier']=first
+            db.execute('INSERT OR REPLACE INTO listing_local VALUES (?,?)',(lid,json.dumps(current)))
+        if record.get('state') in ('pending','uncertain'): return json.dumps({'status':'manual_review','message':'Prior write not verified. Review eBay before making further changes.'})
+        if first['inStock'] is None: return json.dumps({'status':'unknown','message':'Amazon availability uncertain; unchanged'})
+        if first['inStock'] is True and record.get('state')!='paused': return json.dumps({'status':'in_stock','message':'No change needed'})
+        second=sync_supplier(asin,postal)
+        if second['inStock'] is not first['inStock']: return json.dumps({'status':'unknown','message':'Amazon checks disagree; unchanged'})
+        with listing_lock:
+            live=sync_live_listing(lid)
+            if live['sku']!=str(item.get('sku') or ''): raise ValueError('Live SKU differs from imported SKU')
+            out,n=sync_trading('GetUser',{})
+            seller=out.findtext('e:User/e:UserID',namespaces=n)
+            if not seller or seller!=live['seller']: raise ValueError('Listing ownership not verified')
+            prefs,n=sync_trading('GetUserPreferences',{'ShowOutOfStockControlPreference':'true'})
+            if prefs.findtext('e:OutOfStockControlPreference',namespaces=n)!='true': raise ValueError('Enable eBay out-of-stock control in Selling Preferences first')
+            offer=sync_offer(lid,live['sku'])
+            route_name='REST' if offer else 'Trading'
+            if not offer and live['tracking']!='ItemID': raise ValueError('SKU-tracked legacy listing requires manual review')
+            if record.get('state')=='paused' and any(record.get(k)!=v for k,v in {'seller':seller,'sku':live['sku'],'asin':asin,'route':route_name,'postal':postal}.items()): raise ValueError('Previously paused listing identity or supplier location changed')
+            if first['inStock'] is False:
+                if live['quantity']==0: return json.dumps({'status':'out_of_stock','message':'Already zero; unchanged'})
+                if record.get('state')=='paused': return json.dumps({'status':'manual_review','message':'Quantity changed since sync pause; unchanged'})
+                target=0; original=live['quantity']; next_state='paused'
+            else:
+                if live['quantity']!=0: return json.dumps({'status':'manual_review','message':'Quantity manually changed; unchanged'})
+                known=[q for q in (first['quantity'],second['quantity']) if q is not None]
+                original=int(record['original'])
+                target=min([original]+known) if len(known)==2 else min(original,1)
+                if target<=0: return json.dumps({'status':'unknown','message':'Restock quantity uncertain; unchanged'})
+                next_state='restored'
+            if offer:
+                stock=seller_operations.api('GET','/inventory/v1/inventory_item/'+seller_operations.ident(live['sku']))
+                available=(stock.get('availability') or {}).get('shipToLocationAvailability',{}).get('quantity')
+                if type(available) is not int or available<target: raise ValueError('REST inventory quantity insufficient or unknown')
+            # Read again immediately before the write. Journal first, so an interrupted
+            # request cannot silently restore a listing or repeat an uncertain mutation.
+            if sync_live_listing(lid)!=live: raise ValueError('Live listing changed during check')
+            entry={'seller':seller,'sku':live['sku'],'asin':asin,'route':route_name,'postal':postal,'original':original,'target':target,'state':'pending'}
+            sync_save(lid,entry)
+            try:
+                if offer:
+                    d=seller_operations.api('POST','/inventory/v1/bulk_update_price_quantity',{'requests':[{'sku':live['sku'],'offers':[{'offerId':offer['offerId'],'availableQuantity':target}]}]})
+                    replies=d.get('responses',[])
+                    if len(replies)!=1 or int(replies[0].get('statusCode',0)) not in (200,204) or replies[0].get('errors'): raise ValueError('REST quantity update not confirmed')
+                else:
+                    sync_trading('ReviseInventoryStatus',{'InventoryStatus':{'ItemID':lid,'Quantity':target}})
+                after=sync_live_listing(lid)
+                if after['quantity']!=target or after['seller']!=seller or after['sku']!=live['sku']: raise ValueError('Live quantity readback mismatch')
+                entry['state']=next_state; sync_save(lid,entry)
+                return json.dumps({'status':next_state,'quantity':target,'message':'Verified eBay quantity '+str(target)+' via '+route_name})
+            except Exception:
+                entry['state']='uncertain'; sync_save(lid,entry)
+                raise ValueError('Quantity write outcome uncertain; check Seller Hub. Automatic retries blocked.')
+    except Exception as exc:
+        response.status=400
+        return json.dumps({'error':str(exc)})
+    finally:
+        stock_sync_lock.release()
+
 if __name__=='__main__':
     server=wsgi.Server(('127.0.0.1',8001),default_app(),numthreads=8)
     threading.Timer(2,lambda:webbrowser.open('http://127.0.0.1:8001/manager')).start()
