@@ -261,7 +261,7 @@ def local_data(action):
                 return json.dumps({'revision':rev,'catalogue':{k:json.loads(v) for k,v in db.execute('SELECT asin,payload FROM catalogue')}})
             if action=='save':
                 data=p.get('catalogue')
-                if not isinstance(data,dict) or len(data)>20000 or any(not re.fullmatch(r'[A-Za-z0-9]{10}',k) or not isinstance(v,dict) for k,v in data.items()):
+                if not isinstance(data,dict) or len(data)>20000 or any(not re.fullmatch(r'(?:[A-Za-z0-9]{10}|TEMU-[0-9]{1,20}(?:-[0-9]{1,20})?)',k) or not isinstance(v,dict) for k,v in data.items()):
                     raise ValueError('Invalid catalogue data')
                 db.execute('BEGIN IMMEDIATE')
                 rev=db.execute('SELECT revision FROM catalogue_state WHERE id=1').fetchone()[0]
