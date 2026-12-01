@@ -196,14 +196,37 @@ def probe_api(name):
                 return {'status':'failed','detail':'Trading API response: '+str(ack)+'; codes: '+', '.join(codes)}
         else:
             kind,path,params=API_PROBES[name]
-            if kind=='app':
+            if name=='catalog':
+                # Catalog selling applications require a specifically scoped app token.
+                a,b,_=seller_oauth.config()
+                token_req=urllib.request.Request(BASE+'/identity/v1/oauth2/token',data=urllib.parse.urlencode({'grant_type':'client_credentials','scope':'https://api.ebay.com/oauth/api_scope/sell.inventory'}).encode(),headers={'Authorization':'Basic '+base64.b64encode((a+':'+b).encode()).decode(),'Content-Type':'application/x-www-form-urlencoded'})
+                with urllib.request.urlopen(token_req,timeout=30) as res: catalog_token=json.load(res)['access_token']
+                req=urllib.request.Request(BASE+path+'?'+urllib.parse.urlencode(params),headers={'Authorization':'Bearer '+catalog_token,'Accept':'application/json','X-EBAY-C-MARKETPLACE-ID':'EBAY_GB'})
+                with urllib.request.urlopen(req,timeout=30) as res: json.load(res)
+            elif kind=='app':
                 call(path,params)
             else:
                 req=urllib.request.Request(BASE+path+('?' + urllib.parse.urlencode(params) if params else ''),headers={'Authorization':'Bearer '+seller_oauth.access_token(),'Accept':'application/json','X-EBAY-C-MARKETPLACE-ID':'EBAY_GB'})
                 with urllib.request.urlopen(req,timeout=30) as res: json.load(res)
         return {'status':'available','detail':'Read request successful','elapsed_ms':round((time.monotonic()-started)*1000)}
     except urllib.error.HTTPError as exc:
-        return {'status':{401:'authentication_required',403:'access_denied',429:'rate_limited'}.get(exc.code,'failed'),'detail':'HTTP '+str(exc.code)}
+        detail='HTTP '+str(exc.code)
+        try:
+            payload=json.loads(exc.read())
+            if isinstance(payload,dict):
+                errors=payload.get('errors',[])
+                messages=[]
+                for err in errors if isinstance(errors,list) else []:
+                    if isinstance(err,dict):
+                        messages.append(str(err.get('errorId',''))+' '+str(err.get('longMessage') or err.get('message') or ''))
+                if messages: detail+=' | '+'; '.join(messages)[:800]
+                elif payload.get('error_description'): detail+=' | '+str(payload['error_description'])[:500]
+        except Exception:
+            pass
+        if name=='finances' and exc.code==403: detail+=' | UK/EU Finances API requires digital signatures; signing is not configured.'
+        if name=='notification' and exc.code==409: detail+=' | Review subscription type and OAuth scope in eBay Developer settings.'
+        if name=='catalog' and exc.code==403: detail+=' | Catalog access may require application entitlement; check Application Keys and API permissions.'
+        return {'status':{401:'authentication_required',403:'access_denied',409:'conflict',429:'rate_limited'}.get(exc.code,'failed'),'detail':detail}
     except ValueError as exc:
         return {'status':'authentication_required' if 'Connect to eBay' in str(exc) else 'failed','detail':str(exc)}
     except (urllib.error.URLError,TimeoutError):
@@ -310,7 +333,7 @@ def trading_active_page(page):
     for item in active.findall('e:ItemArray/e:Item',ns):
         def val(path): return item.findtext('/'.join('e:'+x for x in path.split('/')),namespaces=ns)
         price=item.find('e:SellingStatus/e:CurrentPrice',ns)
-        rows.append({'id':val('ItemID'),'sku':val('SKU'),'title':val('Title'),'price':price.text if price is not None else None,'currency':price.get('currencyID') if price is not None else None,'quantity':val('QuantityAvailable'),'listed_quantity':val('Quantity'),'sold':val('SellingStatus/QuantitySold'),'status':val('SellingStatus/ListingStatus') or 'Active','site':val('Site'),'category':val('PrimaryCategory/CategoryID'),'url':val('ListingDetails/ViewItemURL'),'variations':item.find('e:Variations',ns) is not None})
+        rows.append({'id':val('ItemID'),'sku':val('SKU'),'title':val('Title'),'price':price.text if price is not None else None,'currency':price.get('currencyID') if price is not None else None,'quantity':val('QuantityAvailable'),'listed_quantity':val('Quantity'),'sold':val('SellingStatus/QuantitySold'),'status':val('SellingStatus/ListingStatus') or 'Active','site':val('Site'),'category':val('PrimaryCategory/CategoryID'),'url':val('ListingDetails/ViewItemURL'),'published_at':val('ListingDetails/StartTime'),'variations':item.find('e:Variations',ns) is not None})
     pages=active.findtext('e:PaginationResult/e:TotalNumberOfPages',namespaces=ns)
     if pages is None: raise ValueError('Pagination information missing')
     return rows,int(pages)
@@ -325,7 +348,7 @@ def listing_detail(item_id):
     item=root.find('e:Item',ns)
     if root.findtext('e:Ack',namespaces=ns) not in ('Success','Warning') or item is None: raise ValueError('GetItem failed')
     def val(path): return item.findtext('/'.join('e:'+x for x in path.split('/')),namespaces=ns)
-    return {'description':val('Description'),'title':val('Title'),'listing_type':val('ListingType'),'category':val('PrimaryCategory/CategoryID'),'site':val('Site'),'status':val('SellingStatus/ListingStatus'),'sold':val('SellingStatus/QuantitySold'),'specifics':{n.findtext('e:Name',namespaces=ns):[v.text for v in n.findall('e:Value',ns)] for n in item.findall('e:ItemSpecifics/e:NameValueList',ns) if n.findtext('e:Name',namespaces=ns)}}
+    return {'description':val('Description'),'title':val('Title'),'published_at':val('ListingDetails/StartTime'),'listing_type':val('ListingType'),'category':val('PrimaryCategory/CategoryID'),'site':val('Site'),'status':val('SellingStatus/ListingStatus'),'sold':val('SellingStatus/QuantitySold'),'specifics':{n.findtext('e:Name',namespaces=ns):[v.text for v in n.findall('e:Value',ns)] for n in item.findall('e:ItemSpecifics/e:NameValueList',ns) if n.findtext('e:Name',namespaces=ns)}}
 def revise_listing_description(item_id, description, previous):
     import xml.etree.ElementTree as ET
     current=listing_detail(item_id)
