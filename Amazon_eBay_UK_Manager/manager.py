@@ -175,10 +175,8 @@ API_PROBES={
     'inventory':('seller','/sell/inventory/v1/inventory_item',{'limit':1}),
     'account':('seller','/sell/account/v1/fulfillment_policy',{'marketplace_id':'EBAY_GB'}),
     'fulfillment':('seller','/sell/fulfillment/v1/order',{'limit':1}),
-    'finances':('seller','/sell/finances/v1/transaction',{'limit':1}),
     'analytics':('seller','/sell/analytics/v1/seller_standards_profile',{}),
     'marketing':('seller','/sell/marketing/v1/ad_campaign',{'limit':1}),
-    'notification':('seller','/commerce/notification/v1/subscription',{'limit':10}),
 }
 def probe_api(name):
     import xml.etree.ElementTree as ET
@@ -215,8 +213,6 @@ def probe_api(name):
                 elif payload.get('error_description'): detail+=' | '+str(payload['error_description'])[:500]
         except Exception:
             pass
-        if name=='finances' and exc.code==403: detail+=' | UK/EU Finances API requires digital signatures; signing is not configured.'
-        if name=='notification' and exc.code==409: detail+=' | Review subscription type and OAuth scope in eBay Developer settings.'
         return {'status':{401:'authentication_required',403:'access_denied',409:'conflict',429:'rate_limited'}.get(exc.code,'failed'),'detail':detail}
     except ValueError as exc:
         return {'status':'authentication_required' if 'Connect to eBay' in str(exc) else 'failed','detail':str(exc)}
