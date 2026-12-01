@@ -610,6 +610,9 @@ def end_selected_listing():
             if not live['seller'] or out.findtext('e:User/e:UserID',namespaces=n)!=live['seller']:
                 raise ValueError('Listing ownership not verified')
             offer=sync_offer(lid,live['sku'])
+            if p.get('draft_only') is True and not offer:
+                raise ValueError('This traditional listing cannot be converted to an Inventory draft. Use End listing and relist from Seller Hub instead. No changes made.')
+            if not offer and live['tracking']!='ItemID': raise ValueError('SKU-tracked legacy listing requires manual review')
             if offer:
                 item=seller_operations.api('GET','/inventory/v1/inventory_item/'+seller_operations.ident(live['sku']))
                 if item.get('inventoryItemGroupKeys'): raise ValueError('Grouped inventory listing requires manual review')
@@ -634,7 +637,7 @@ def end_selected_listing():
                 rows=[x for x in json.loads(row[0]) if x.get('id')!=lid]
                 db.execute('UPDATE ebay_listing_snapshot SET payload=? WHERE id=1',(json.dumps(rows),))
                 db.execute('INSERT INTO activity(created,message) VALUES (?,?)',(datetime.now(timezone.utc).isoformat(),'Verified ended listing '+lid))
-            return json.dumps({'verified':True,'id':lid})
+            return json.dumps({'verified':True,'id':lid,'draftRetained':bool(offer),'offerId':offer['offerId'] if offer else None})
     except Exception as exc:
         response.status=400
         return json.dumps({'error':str(exc)})
