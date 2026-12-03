@@ -1,2 +1,0 @@
-# Amazon eBay UK Manager
-Separate Windows application. Run Launch.bat from this folder. It clones the pinned Amazon scraper into a separate LocalAppData directory, installs dependencies and opens port 8001. The original source files are not modified. Production eBay credentials are entered locally. Database files stay local. Review all categories, conditions and attributes before listing. Live eBay credentials and Windows testing are required.

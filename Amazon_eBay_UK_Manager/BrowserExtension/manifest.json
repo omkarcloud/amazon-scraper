@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "UK Supplier Product Extractor",
+  "version": "1.0.0",
+  "description": "Read Amazon UK or Temu products and preview them in the local manager.",
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "action": {
+    "default_title": "Extract supplier product",
+    "default_popup": "popup.html"
+  }
+}
