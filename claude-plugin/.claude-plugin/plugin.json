@@ -1,13 +1,19 @@
 {
   "name": "amazon-scraper",
-  "description": "Live Amazon data for Claude: track prices, stock and sellers on a schedule.",
-  "version": "1.0.0",
+  "displayName": "Amazon Price Tracker by Omkar Cloud",
+  "description": "Find the best-selling Amazon products for any keyword, then get a price report every morning: which prices went down, went up or stayed the same, the lowest price so far, stock changes, new sellers and deals. Live data from 23 Amazon marketplaces. Free plan included.",
+  "version": "1.1.0",
   "author": {
     "name": "Omkar Cloud",
     "url": "https://www.omkar.cloud"
   },
+  "icon": "./.claude-plugin/icon.png",
   "homepage": "https://www.omkar.cloud/tools/amazon-scraper",
   "repository": "https://github.com/omkarcloud/amazon-scraper",
+  "documentationUrl": "https://www.omkar.cloud/tools/amazon-scraper/integrate",
+  "supportUrl": "https://www.omkar.cloud/contact-us",
+  "privacyPolicyUrl": "https://www.omkar.cloud/legal/privacy",
+  "termsOfServiceUrl": "https://www.omkar.cloud/legal/terms",
   "license": "MIT",
-  "keywords": ["amazon", "price-tracker", "price-monitoring", "ecommerce"]
+  "keywords": ["amazon", "price-tracker", "price-monitoring", "price-alerts", "best-sellers", "ecommerce"]
 }

@@ -11,7 +11,7 @@ Live data comes from the Omkar Cloud Amazon Scraper, through the `call_api` tool
 
 ## Files
 
-Everything lives in an `amazon-price-tracker/` folder inside the working folder. Create it on the first run.
+Everything lives in an `amazon-price-tracker/` folder in this chat's working folder, on Claude's own computer. Create it on the first run, and share `price-history.csv` with every report.
 
 | File | Holds |
 |---|---|
@@ -150,28 +150,36 @@ The "Found ..." line shows only when the products came from a keyword.
 
 ## Running it every day
 
-When the user asks for a daily or scheduled run, set up a scheduled task if this session can create one, with this folder as its folder and this prompt:
+When the user asks for a daily check ("run this every morning at 8"):
 
-```
-Run the Amazon price tracker and show me what changed.
-```
+1. **Look at this chat's scheduled tasks first.** When a price tracker task exists already, change its time instead of adding a second one.
+2. **Make one scheduled task in this chat** that repeats every day at that time, in the user's time zone, with this prompt:
 
-Otherwise give them the steps for the Claude desktop app: click Scheduled in the sidebar, New task, pick this folder as the local folder, paste the prompt above, choose Daily and the time, Create. The history file has to be the same file every day, so the task uses this local folder directly (the Worktree option stays off).
+   ```
+   Run the Amazon price tracker and show me what changed.
+   ```
 
-Once the task exists, tell the user these three things, in three short lines:
+   Each run reports in this chat, under the earlier reports, and reads the same files.
 
-1. **Click Run now once, and choose "always allow" on each question Claude asks.** Later runs then finish on their own, with nobody at the computer.
-2. **The task runs on this computer.** The Claude app has to be open and the computer awake at that time. A run missed while the computer slept starts when it wakes. Settings has a "Keep computer awake" switch.
-3. **Each morning's report is a new session** under Scheduled, in the task's History. It is also saved in `amazon-price-tracker/reports/`.
+   When only a one-time task can be made, make it for the next morning, and end every scheduled run by making the next day's run the same way, so the chain never stops.
+3. **Tell the user, in three short lines:**
+   - "Your report will show up in this chat every day at 8:00 AM, your time. Your computer can be off."
+   - "If Claude asks to use Omkar Cloud, choose Always allow, so the morning check doesn't wait for you."
+   - "To stop or move it, say: stop the daily price check, or: move it to 9."
 
-A scheduled run has nobody to answer questions: use the watchlist as it is, write the report, and end with the report.
+**During a scheduled run** nobody is there to answer:
+
+- Use the watchlist as it is, and ask nothing.
+- When `price-history.csv` is gone (a chat keeps its files for a limited time), take each product's price from the latest report in this chat, use them as the last check, and compare as usual. Add one line under the summary: "Your saved files had expired, so I compared with the last report in this chat."
+- Share the updated `price-history.csv` with the report, so the user always has a copy.
+- End with the report.
 
 ## When something is in the way
 
-- **No Omkar Cloud tools in this session.** The user connects Omkar Cloud once: in the plugin's Connectors tab click Connect, or run `/mcp` in Claude Code, and sign in with their Omkar Cloud account. There is no API key to paste. A free account at https://www.omkar.cloud/tools/amazon-scraper?utm_source=claude-skill&utm_campaign=amazon-price-tracker includes 1,000 calls a month, enough to check 300 products every day.
+- **No Omkar Cloud tools in this chat.** The user connects Omkar Cloud once: Customize → Plugins → Amazon Price Tracker by Omkar Cloud → Connectors → Connect, and sign in with their Omkar Cloud account (new users can sign up there). There is no API key to paste. When the plugin is connected but the tools are still missing, the user clicks **+** in the chat, opens Connectors, and turns Omkar Cloud on. A free account at https://www.omkar.cloud/tools/amazon-scraper?utm_source=claude-skill&utm_campaign=amazon-price-tracker includes 1,000 calls a month, enough to check 300 products every day.
 - **A product comes back with no price.** Amazon shows no featured offer for it right now. Save the row with an empty price, show "No price shown" in the report, and compare again at the next check.
 - **A product comes back with a price but no stock text.** It is in stock: save `in_stock` as `yes` with an empty `stock_text`, show "In Stock", and add no note about it.
 - **A product is missing from the reply.** The ASIN or the marketplace is wrong. Name the product in the report and ask the user to check its link.
 - **The search finds nothing.** Say so and ask for another keyword.
 - **The plan's calls are used up.** Say so, with the renewal date from the reply, and point to https://www.omkar.cloud/tools/amazon-scraper/pricing?utm_source=claude-skill&utm_campaign=amazon-price-tracker.
-- **No folder to write to** (a chat without file access). Show the report, give the user the updated `price-history.csv` to keep, and ask them to attach it at the next check.
+- **No files can be saved** (file creation is off for this account). Show the report, and tell the user: "Turn on Code execution and file creation in Settings → Capabilities, so I can save your prices and compare them every day." Until then, compare with the latest report in this chat.
