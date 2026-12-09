@@ -1,11 +1,11 @@
 ---
 name: amazon-price-tracker
-description: Track Amazon product prices, stock and sellers over time and report what changed since the last check. Use when the user wants to watch Amazon prices, monitor competitor products, get price-drop or back-in-stock alerts, or run a daily Amazon price check. Takes ASINs or Amazon links from any of 23 marketplaces.
+description: Track Amazon product prices, stock and sellers over time and report which prices went down, went up or stayed the same since the last check. Use when the user wants to watch Amazon prices, find the top products for a keyword and track them, monitor competitor products, get price-drop or back-in-stock alerts, or run a daily Amazon price check. Takes a keyword, ASINs or Amazon links from any of 23 marketplaces.
 ---
 
 # Amazon Price Tracker
 
-Checks a list of Amazon products, saves every check to a history file, and reports what changed since the last check: price drops and rises, target prices reached, stock changes, new buy-box sellers and deals.
+Finds Amazon products for a keyword (or takes the user's own links), checks their prices, saves every check to a history file, and reports what happened since the last check: which prices went down, went up or stayed the same, the lowest price so far, target prices reached, stock changes, new buy-box sellers and deals.
 
 Live data comes from the Omkar Cloud Amazon Scraper, through the `call_api` tool of the Omkar Cloud MCP server.
 
@@ -19,14 +19,19 @@ Everything lives in an `amazon-price-tracker/` folder inside the working folder.
 | `price-history.csv` | One row per product per check. Header: `date,asin,country,name,price,currency,list_price,in_stock,stock_text,seller,rating,reviews,deal` |
 | `reports/YYYY-MM-DD.md` | The report of each check |
 
-- `country` is the marketplace's 2-letter code (`US`, `GB`, `DE`, ...). An Amazon link carries its own marketplace (amazon.de is `DE`, amazon.co.uk is `GB`); a bare ASIN is `US` unless the user names a marketplace.
+- `country` is the marketplace's 2-letter code (`US`, `GB`, `DE`, ...). An Amazon link carries its own marketplace (amazon.de is `DE`, amazon.co.uk is `GB`); a keyword or a bare ASIN is `US` unless the user names a marketplace.
 - `name` is a short name written once when the product is added: brand and model, under 40 characters, no commas.
 - `target_price` is optional: the price the user wants to be told about.
 - `in_stock` is `yes` or `no`. `deal` holds Amazon's deal badge, or is empty.
 
 ## Steps
 
-1. **Read the watchlist.** If the user gave products, add the new ones: take the ASIN (the 10 characters after `/dp/` or `/gp/product/` in a link), the country, and a target price if they stated one. With no watchlist and no products, ask which products to track.
+1. **Build the watchlist.**
+   - The user gave a keyword ("track the top 10 robot vacuums"): find the products first, as in "Finding products by keyword" below, and add them.
+   - The user gave Amazon links or ASINs: add the new ones. The ASIN is the 10 characters after `/dp/` or `/gp/product/` in a link.
+   - The user stated a target price for a product: save it in `target_price`.
+   - A watchlist exists and the user gave nothing new: use it as it is.
+   - No watchlist and nothing given: ask for a keyword or for product links.
 
 2. **Fetch the products**, 10 per call, one country per call:
 
@@ -34,7 +39,7 @@ Everything lives in an `amazon-price-tracker/` folder inside the working folder.
    {
      "api": "amazon-scraper",
      "endpoint": "/products/bulk",
-     "params": { "products": "B0HJB69GJL,B09B8V1LZ3,B0FXJ8VZ39", "country": "US" },
+     "params": { "products": "B0DWXBCQVP,B0DWG1K24K,B09H8CWFNK", "country": "US" },
      "fields": [
        "products.asin", "products.title", "products.link", "products.price",
        "products.availability", "products.buybox.seller.name",
@@ -45,7 +50,7 @@ Everything lives in an `amazon-price-tracker/` folder inside the working folder.
 
    One call uses one request of the user's plan, whether it carries 1 product or 10. The reply ends with the calls left this month.
 
-3. **Compare** each product with its latest earlier row in `price-history.csv`.
+3. **Compare** each product with its latest earlier row in `price-history.csv`, and find its lowest price over all of its rows.
 
 4. **Append** one row per product to `price-history.csv`. Earlier rows stay as they are.
 
@@ -53,46 +58,95 @@ Everything lives in an `amazon-price-tracker/` folder inside the working folder.
 
 6. After a first check, offer the daily run in one line: "Want this every morning? Say: run this every morning at 8."
 
+Find, check and report in the same turn, so one request from the user ends with the report.
+
+## Finding products by keyword
+
+One search call finds the products:
+
+```json
+{
+  "api": "amazon-scraper",
+  "endpoint": "/search",
+  "params": { "query": "robot vacuum", "sort": "best_sellers", "country": "US" },
+  "fields": [
+    "results.asin", "results.title", "results.is_sponsored", "results.price.amount"
+  ],
+  "max_items": 20
+}
+```
+
+- `sort` is `best_sellers`, unless the user asks for another order: `relevance`, `reviews`, `newest`, `price_low_to_high`, `price_high_to_low`.
+- Filters the user states go into `params`: `brand`, `min_price`, `max_price`, `is_prime`, `four_stars_and_up`.
+- Keep the results in their order. Pass over sponsored results and results with no price.
+- Take as many as the user asked for, 10 when they gave no number.
+
+The first report then opens with one line naming what was found: "Found the 10 best-selling robot vacuums on Amazon US."
+
 ## The report
 
-Use this layout every time, so reports are easy to compare from day to day. Product names link to the product on Amazon. Prices carry the marketplace's currency symbol and two decimals.
+Use this layout every time, so reports are easy to compare from day to day. Product names link to the product on Amazon. Prices carry the marketplace's currency symbol and two decimals. Percentages are whole numbers.
+
+```markdown
+# Amazon price report: 12 December 2026
+
+**10 products checked.** Since 11 December: 🟢 **3 went down** · 🔴 **2 went up** · ⚪ **5 stayed the same**
+
+**Biggest drop:** [roborock Q10 S5+](https://www.amazon.com/dp/B0DWXBCQVP) is \$60.00 cheaper, now \$219.99, its lowest price so far.
+
+## Prices
+
+| Product | Was | Now | Change | Lowest so far |
+|---|---|---|---|---|
+| [roborock Q10 S5+](https://www.amazon.com/dp/B0DWXBCQVP) | \$279.99 | **\$219.99** | 🟢 -\$60.00 (-21%) | ⭐ \$219.99 today |
+| [Shark AV2501S AI Ultra](https://www.amazon.com/dp/B09H8CWFNK) | \$418.97 | **\$399.99** | 🟢 -\$18.98 (-5%) | \$389.00 on 10 Dec |
+| [iRobot Roomba 105](https://www.amazon.com/dp/B0DWG1K24K) | \$237.48 | **\$249.99** | 🔴 +\$12.51 (+5%) | \$237.48 on 9 Dec |
+| [eufy C28](https://www.amazon.com/dp/B0FWK41WF2) | \$449.99 | \$449.99 | ⚪ Same | \$449.99 on 9 Dec |
+
+## Also changed
+
+- 🎯 **roborock Q10 S5+** reached your target of \$229.00.
+- ❌ **Tikom G8000 Max** went out of stock.
+- 🏪 **Lefant M210 OMNI** is now sold by HomeGoods Direct (was Amazon.com).
+- 🏷️ **eufy C28** got a deal: Limited time deal.
+
+Calls left this month: 976 of 1,000.
+```
+
+**The summary line** counts every product once: went down, went up, or stayed the same. A product with no price today or no price at the last check counts as stayed the same. The date after "Since" is the date of the last check; when the last check was earlier today, write "Since the last check today".
+
+**Biggest drop** names the product whose price fell the most in money. With no drop, the line names the biggest rise instead ("**Biggest rise:** ..."). With no price change at all, the line reads "No price changed since 11 December."
+
+**The Prices table** lists every product: the ones that went down first (biggest drop first), then the ones that went up (biggest rise first), then the ones that stayed the same. "Was" is the price at the last check. "Now" is bold when it changed. "Lowest so far" is the product's lowest price over all checks, today's included, with the date it was first seen; when today's price is under every earlier price it reads "⭐ \$219.99 today". A product with no price today shows "No price shown" under "Now" and "Change".
+
+**Also changed** lists what else is new since the last check, one line each. Leave the section out when there is nothing.
+
+| Line | When |
+|---|---|
+| 🎯 Target reached | The price is at or under `target_price`, and was above it at the last check |
+| ❌ Went out of stock / ✅ Back in stock | `in_stock` flipped |
+| ⚠️ Low stock | Amazon shows "Only N left" and did not at the last check |
+| 🏪 New seller | The buy-box seller's name differs from the last check |
+| 🏷️ Got a deal / Deal ended | The deal badge appeared or went away |
+| ➕ Added | The product is new on the watchlist; it shows in the Prices table from the next check |
+
+**The first check** has nothing to compare, so the report is shorter:
 
 ```markdown
 # Amazon price report: 9 December 2026
 
-**3 changes** in 10 products since 8 December.
+Found the 10 best-selling robot vacuums on Amazon US.
 
-## What changed
-
-| Product | Change | Was | Now | Difference |
-|---|---|---|---|---|
-| [Apple AirPods 5](https://www.amazon.com/dp/B0HJB69GJL) | 🔻 Price drop | \$89.00 | \$79.00 | -\$10.00 (-11%) |
-| [Amazon Echo Dot](https://www.amazon.com/dp/B09B8V1LZ3) | 🔺 Price rise | \$39.99 | \$49.99 | +\$10.00 (+25%) |
-| [Amazon Kindle 16GB](https://www.amazon.com/dp/B0FXJ8VZ39) | ❌ Out of stock | In Stock | Currently unavailable | |
-
-## All products
+**First check: 10 prices saved.** The next check shows which prices went down, went up or stayed the same.
 
 | Product | Price | List price | Stock | Seller | Rating |
 |---|---|---|---|---|---|
-| [Apple AirPods 5](https://www.amazon.com/dp/B0HJB69GJL) | \$79.00 | \$129.00 | In Stock | Amazon.com | 4.4 (929) |
+| [roborock Q10 S5+](https://www.amazon.com/dp/B0DWXBCQVP) | \$279.99 | \$549.99 | In Stock | Amazon.com | 3.4 (1,906) |
 
-Calls left this month: 983 of 1,000.
+Calls left this month: 978 of 1,000.
 ```
 
-Changes to report, biggest price drop first:
-
-| Change | When |
-|---|---|
-| 🔻 Price drop / 🔺 Price rise | The price differs from the last check |
-| 🎯 Target reached | The price is at or under `target_price`, and was above it at the last check |
-| ❌ Out of stock / ✅ Back in stock | `in_stock` flipped |
-| ⚠️ Low stock | Amazon shows "Only N left" and did not at the last check |
-| 🏪 New seller | The buy-box seller's name differs from the last check |
-| 🏷️ Deal started / Deal ended | The deal badge appeared or went away |
-
-With nothing changed, the "What changed" section is one line: "No changes since 8 December."
-
-On the very first check there is nothing to compare: the summary reads "First check: 10 prices saved. The next check shows what changed." and the "What changed" section is left out. A product added to an existing watchlist gets one "➕ Added" row at its first check.
+The "Found ..." line shows only when the products came from a keyword.
 
 ## Running it every day
 
@@ -102,12 +156,22 @@ When the user asks for a daily or scheduled run, set up a scheduled task if this
 Run the Amazon price tracker and show me what changed.
 ```
 
-Otherwise give them the steps for the Claude desktop app: Code tab, Scheduled, New task, pick this folder, paste the prompt above, choose the time. The task runs on their computer, so the app has to be open and the computer awake at that time. The history file has to be the same file every day, so the task uses this local folder directly (the Worktree option stays off).
+Otherwise give them the steps for the Claude desktop app: click Scheduled in the sidebar, New task, pick this folder as the local folder, paste the prompt above, choose Daily and the time, Create. The history file has to be the same file every day, so the task uses this local folder directly (the Worktree option stays off).
+
+Once the task exists, tell the user these three things, in three short lines:
+
+1. **Click Run now once, and choose "always allow" on each question Claude asks.** Later runs then finish on their own, with nobody at the computer.
+2. **The task runs on this computer.** The Claude app has to be open and the computer awake at that time. A run missed while the computer slept starts when it wakes. Settings has a "Keep computer awake" switch.
+3. **Each morning's report is a new session** under Scheduled, in the task's History. It is also saved in `amazon-price-tracker/reports/`.
+
+A scheduled run has nobody to answer questions: use the watchlist as it is, write the report, and end with the report.
 
 ## When something is in the way
 
-- **No Omkar Cloud tools in this session.** The user connects Omkar Cloud once: in the plugin's Connectors tab click Connect, or run `/mcp` in Claude Code, and sign in. A free account at https://www.omkar.cloud/tools/amazon-scraper?utm_source=claude-skill&utm_campaign=amazon-price-tracker includes 1,000 calls a month, enough to check 300 products every day.
+- **No Omkar Cloud tools in this session.** The user connects Omkar Cloud once: in the plugin's Connectors tab click Connect, or run `/mcp` in Claude Code, and sign in with their Omkar Cloud account. There is no API key to paste. A free account at https://www.omkar.cloud/tools/amazon-scraper?utm_source=claude-skill&utm_campaign=amazon-price-tracker includes 1,000 calls a month, enough to check 300 products every day.
 - **A product comes back with no price.** Amazon shows no featured offer for it right now. Save the row with an empty price, show "No price shown" in the report, and compare again at the next check.
+- **A product comes back with a price but no stock text.** It is in stock: save `in_stock` as `yes` with an empty `stock_text`, show "In Stock", and add no note about it.
 - **A product is missing from the reply.** The ASIN or the marketplace is wrong. Name the product in the report and ask the user to check its link.
+- **The search finds nothing.** Say so and ask for another keyword.
 - **The plan's calls are used up.** Say so, with the renewal date from the reply, and point to https://www.omkar.cloud/tools/amazon-scraper/pricing?utm_source=claude-skill&utm_campaign=amazon-price-tracker.
 - **No folder to write to** (a chat without file access). Show the report, give the user the updated `price-history.csv` to keep, and ask them to attach it at the next check.
