@@ -19,6 +19,10 @@ BULK_MAX = 10
 CONDITIONS = {"all": None, "new": "new", "used": "usedAcceptable", "used_like_new": "usedLikeNew",
               "used_very_good": "usedVeryGood", "used_good": "usedGood", "used_acceptable": "usedAcceptable",
               "collectible": "collectible"}
+# How the heading of a new offer starts in the offers list, lowercased, per storefront language: "New", "Neu" (de),
+# "Neuf" (fr), "Nuevo" (es), "Nuovo" (it), "Novo" (pt), "Nieuw" (nl), "Ny" (sv), "Nowy" (pl), "Yeni" (tr), "新品" (ja),
+# "全新" (zh), "جديد" (ar). A used offer starts with its own word in each ("Gebraucht - Wie neu", "D'occasion - Comme neuf").
+NEW_CONDITIONS = ("new", "neu", "nuevo", "nuovo", "novo", "nieuw", "ny", "nowy", "nowe", "yeni", "新品", "全新", "جديد")
 
 
 def _product_page(asin, site, locale, postal_code=None, want_reviews=False, attempts=1):
@@ -67,12 +71,56 @@ def _product_data(product, site, locale, postal_code=None, want_reviews=False, a
     return html, data
 
 
+def fill_from_offers(data, html, first_offers):
+    """Price, availability and seller of a product whose page has no
+    featured offer, read from its offers list.
+
+    When no offer holds the buy box the page shows a "See All Buying
+    Options" button in place of the price: no price, no availability line
+    and no seller are on it, and details / bulk answered all three as null
+    for a product on sale (amazon.com, 9 Dec 2026: AirPods Pro 3 B0FQFB8FMG
+    answered `price: null` while its offers list held 6 offers from $233.01;
+    JBL Go 4 B0CTNWBT1Z the day before). The best sellers list shows the
+    same product as "6 offers from $233.01".
+
+    `first_offers()` returns the first page of the offers list, in Amazon's
+    own order (cheapest landed price first). The first new offer is taken,
+    the first offer of any condition when none is new. `buybox` stays null:
+    there is none, which is how a caller tells this price from a buy-box
+    price. A product with a price, or without the button, is left as it is,
+    and so is one whose offers list cannot be read."""
+    if (data.get("price") or {}).get("amount") is not None:
+        return data
+    label = P.buying_options_label(html)
+    if not label:
+        return data
+    try:
+        rows = first_offers()
+    except (fetch.AmazonUpstreamError, fetch.AmazonNotFound, fetch.AmazonBadRequest):
+        return data
+    rows = [o for o in rows or [] if (o.get("price") or {}).get("amount") is not None]
+    offer = next((o for o in rows if (o.get("condition") or "").lower().startswith(NEW_CONDITIONS)), rows[0] if rows else None)
+    if offer is None:
+        return data
+    price = offer["price"]
+    amount, list_price = price["amount"], price.get("list_price")
+    saved = round(list_price - amount, 2) if list_price and list_price > amount else None
+    data["price"] = {"amount": amount, "currency": price.get("currency"), "list_price": list_price,
+                     "savings_percent": price.get("savings_percent"), "savings_amount": saved, "unit_price": None}
+    data["availability"] = {"text": label, "is_in_stock": True, "quantity_left": None}
+    return data
+
+
+def _first_offers(asin, country, language, postal_code):
+    return lambda: offers(asin, country, language, postal_code=postal_code)["offers"]
+
+
 def details(product, country=None, language=None, postal_code=None):
     site, locale = context(country, language)
-    _, data = _product_data(product, site, locale, postal_code, want_reviews=True, attempts=REVIEW_ATTEMPTS_DETAILS)
+    html, data = _product_data(product, site, locale, postal_code, want_reviews=True, attempts=REVIEW_ATTEMPTS_DETAILS)
     data["asin"] = data.get("asin") or product
     data["link"] = P.product_link(site, data["asin"])
-    return data
+    return fill_from_offers(data, html, _first_offers(data["asin"], country, language, postal_code))
 
 
 def offers(product, country=None, language=None, page=1, condition="all", prime_only=None, postal_code=None):
@@ -152,10 +200,10 @@ def bulk(products, country=None, language=None, postal_code=None):
     asins = list(dict.fromkeys(products))[:BULK_MAX]
 
     def one(asin):
-        _, data = _product_data(asin, site, locale, postal_code)
+        html, data = _product_data(asin, site, locale, postal_code)
         data["asin"] = data.get("asin") or asin
         data["link"] = P.product_link(site, data["asin"])
-        return _summary(data)
+        return _summary(fill_from_offers(data, html, _first_offers(data["asin"], country, language, postal_code)))
     results = fan_out(one, asins, workers=4)
     rows = []
     for asin, result in zip(asins, results):

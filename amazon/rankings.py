@@ -64,19 +64,34 @@ def bestsellers(category="", list_type="best_sellers", country=None, language=No
     seen = set()
     unique = []
     for item in items:
-        if item["asin"] in seen:
+        # a product ranks once per list: on the all-departments page the same product can
+        # rank in two departments (Home & Kitchen and Kitchen & Dining), one row for each
+        key = (item.get("category"), item["asin"])
+        if key in seen:
             continue
-        seen.add(item["asin"])
+        seen.add(key)
         unique.append(item)
-    unique.sort(key=lambda i: i.get("rank") or 999)
-    has_more = page < RANK_PAGES and len(unique) >= RANK_PAGE_SIZE
+    by_department = any(i.get("category") for i in unique)      # the all-departments page: each department's first ranks, in page order
+    if not by_department:
+        unique.sort(key=lambda i: i.get("rank") or 999)
+    # a full page of a 100-product list; the all-departments page is one page, however many cards it holds
+    full = not by_department and len(unique) >= RANK_PAGE_SIZE
+    has_more = page < RANK_PAGES and full
+    total = len(unique)
+    if by_department and page > 1:
+        # Amazon ignores `pg` on the all-departments page and answers page 1's carousels again
+        # (amazon.com /gp/bestsellers/?pg=2, 9 Dec 2026): page 1 holds every card, a later page none
+        unique = []
     out = paged_result("items", unique, page, RANK_PAGE_SIZE, has_more=has_more,
                        title=data.get("title"), category=category or None, list_type=list_type,
                        link=site["base"] + path, categories=data.get("tree"), related_lists=data.get("tabs"),
                        country=site["country"], domain=site["host"])
-    out["pagination"]["total_pages"] = RANK_PAGES if len(unique) >= RANK_PAGE_SIZE else page
-    out["pagination"]["total_count"] = RANK_PAGE_SIZE * RANK_PAGES if len(unique) >= RANK_PAGE_SIZE else len(unique)
-    if not unique:
+    out["pagination"]["total_pages"] = RANK_PAGES if full else 1 if by_department else page
+    out["pagination"]["total_count"] = RANK_PAGE_SIZE * RANK_PAGES if full else total
+    if by_department:
+        out["note"] = ("Without `category`, Amazon shows the first ranks of each department it features; every item carries its "
+                       "`category`. Pass a `category` path for that department's full top 100.")
+    elif not unique:
         # category aliases differ per marketplace (amazon.de: ce-de, not
         # electronics) and some lists are empty at times (movers & shakers)
         out["note"] = ("Amazon returned no items for this list; check `categories` for the aliases this marketplace uses, "

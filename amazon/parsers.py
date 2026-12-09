@@ -360,6 +360,30 @@ _BADGE_KEYS = (("best seller", "is_best_seller"), ("amazon's choice", "is_amazon
                ("new on amazon", "is_new_arrival"), ("lowest price", "is_lowest_price_in_days"))
 
 
+def price_span_text(price):
+    """The price an `.a-price` element shows, as text.
+
+    Its `.a-offscreen` copy is the price, except on cards where Amazon
+    leaves the decimal mark out of it: the "N offers from" cards of the
+    best sellers lists write `<span class="a-offscreen">$23301</span>` next
+    to whole "233", an EMPTY `.a-price-decimal` and fraction "01" (amazon.com
+    electronics, 9 Dec 2026: AirPods Pro 3 "6 offers from $233.01" answered
+    23301, Apple Watch Series 12 "8 offers from $284.05" answered 28405).
+    There the visible whole and fraction are joined with a decimal mark."""
+    if price is None:
+        return None
+    offscreen = text(first(price, ".a-offscreen")) or None
+    whole = re.sub(r"[.,\s]+$", "", text(first(price, ".a-price-whole")) or "")
+    fraction = text(first(price, ".a-price-fraction")) or ""
+    if whole and fraction.isdigit():
+        shown = re.sub(r"\D", "", whole) + fraction
+        split = re.search(r"[.,]\s*" + fraction + r"\D*$", offscreen or "")
+        if offscreen is None or (re.sub(r"\D", "", offscreen) == shown and not split):
+            mark = "," if "." in whole else "."            # the mark the whole part does not group with
+            return (text(first(price, ".a-price-symbol")) or "") + whole + mark + fraction
+    return offscreen or text(price)
+
+
 def _price_block(el, currency):
     """{amount, currency, list_price, unit_price, unit, text} from any
     element holding .a-price spans (search card, product page, offer)."""
@@ -369,7 +393,7 @@ def _price_block(el, currency):
     current = None
     strike = None
     for price in prices:
-        offscreen = text(first(price, ".a-offscreen")) or text(price)
+        offscreen = price_span_text(price)
         if price.get("data-a-strike") == "true" or "a-text-price" in (price.get("class") or []):
             strike = strike or offscreen
         else:
@@ -878,6 +902,18 @@ def _buybox(doc, site):
     }
 
 
+_BUYING_OPTIONS_RE = re.compile(r'id="buybox-see-all-buying-choices"[^>]*>.*?<a\b[^>]*>(.*?)</a>', re.S)
+
+
+def buying_options_label(html_text):
+    """The text of the "See All Buying Options" button, None without one.
+    A product page shows it in place of the price when no offer holds the
+    buy box: no price, no availability line and no seller are on the page,
+    the offers are one click away (products.fill_from_offers)."""
+    match = _BUYING_OPTIONS_RE.search(html_text or "")
+    return clean(_html.unescape(re.sub(r"<[^>]+>", " ", match.group(1)))) or None if match else None
+
+
 def _availability(doc):
     el = first(doc, "#availability")
     status = first_text(el, "span") or text(el)
@@ -1180,7 +1216,9 @@ def bestseller_card(card, site, meta=None):
     count = to_int(re.search(r"stars?,\s*([\d,. ]+)", rating_label or "").group(1)) if rating_label and re.search(r"stars?,\s*([\d,. ]+)", rating_label) else None
     if count is None:
         count = to_int(first_text(card, "span.a-size-small"))
-    price_text = first_text(card, ".p13n-sc-price, ._cDEzb_p13n-sc-price_3mJ9Z, span.a-color-price, .a-price .a-offscreen")
+    price_el = first(card, ".p13n-sc-price, ._cDEzb_p13n-sc-price_3mJ9Z, span.a-color-price, .a-price")
+    # an "N offers from" card holds an .a-price whose hidden copy lacks the decimal mark (price_span_text)
+    price_text = (price_span_text(price_el) if "a-price" in (price_el.get("class") or []) else text(price_el)) if price_el is not None else None
     meta = meta or {}
     rank = to_int(first_text(card, ".zg-bdg-text")) or to_int(meta.get("render.zg.rank"))
     change = percent_of(meta.get("render.zg.bsms.percentageChange") or "")
@@ -1199,6 +1237,40 @@ def bestseller_card(card, site, meta=None):
     }
 
 
+_ZG_PATH_RE = re.compile(r"/(?:zgbs|gp/(?:bestsellers|new-releases|movers-and-shakers|most-wished-for|most-gifted))/([^?#]*)")
+
+
+def _bestseller_carousels(doc, site):
+    """The cards of the all-departments page (/gp/bestsellers/ with no
+    category). It has no grid: it shows one carousel per department, "Best
+    Sellers in Books" with a "See More" link, each with its first 6 ranks
+    rendered (amazon.com, 9 Dec 2026: 6 carousels, 36 cards, and the call
+    answered `items: []`). Every card carries the department it ranks in:
+    `category` is its path, the value the `category` parameter takes, with
+    `category_name` and `category_link` beside it (flat, so an actor row
+    that spreads the item gets the department in its own `category` column)."""
+    out = []
+    for carousel in doc.select(".p13n-sc-shoveler"):
+        # the "See More" link: the first list link that names a department once its
+        # ref= tail is gone (a link to the list's own root, /gp/bestsellers/ref=…, names none)
+        href = category = None
+        for a in carousel.select("a[href]"):
+            candidate = re.sub(r"/ref=[^/?#]*", "", attr(a, "href") or "")
+            path = _ZG_PATH_RE.search(candidate)
+            if path and path.group(1).strip("/"):
+                href, category = candidate, path.group(1).strip("/")
+                break
+        heading = first_text(carousel, "h2")
+        if category is None or not heading:
+            continue
+        department = {"category": category, "category_name": clean(heading), "category_link": absolute(site, href)}
+        for card in carousel.select("li.a-carousel-card"):
+            parsed = bestseller_card(card, site)
+            if parsed["asin"]:
+                out.append({**parsed, **department})
+    return out
+
+
 def bestsellers_page(html_text, site):
     doc = soup(html_text)
     recs = _recs_list(doc)
@@ -1209,6 +1281,8 @@ def bestsellers_page(html_text, site):
         parsed = bestseller_card(card, site, meta_by_asin.get(asin))
         if parsed["asin"]:
             items.append(parsed)
+    if not items:
+        items = _bestseller_carousels(doc, site)
     tree = []
     for li in doc.select("[class*=zg-browse-item], [class*=zg-root-browse-item]"):
         a = first(li, "a[href]")
@@ -1222,6 +1296,10 @@ def bestsellers_page(html_text, site):
         tree.append({"name": name, "path": (path.group(1).strip("/") or None) if path else None,
                      "link": absolute(site, href) if href else None,
                      "is_selected": a is None, "is_root": "zg-root-browse-item" in " ".join(li.get("class") or [])})
+    names = {t["path"]: t["name"] for t in tree if t["path"]}
+    for item in items:                                # a carousel's heading is "Best Sellers in <department>": the tree has the bare name
+        if names.get(item.get("category")):
+            item["category_name"] = names[item["category"]]
     card_root = first(doc, "[data-acp-path]")
     grid = first(doc, ".p13n-desktop-grid")
     acp = None

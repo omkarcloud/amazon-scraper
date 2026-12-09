@@ -279,6 +279,109 @@ def test_bestsellers_page_and_acp():
     assert len([t for t in root["tree"] if t["path"]]) >= 30
 
 
+def test_bestseller_card_offers_from_price_keeps_its_decimal_mark():
+    """An "N offers from" card: Amazon's hidden copy of the price reads
+    "$23301" beside whole "233", an empty decimal span and fraction "01"."""
+    b = P.bestsellers_page(raw("bestsellers_offers_from_cards.html"), US)
+    plain, offers_from = b["items"]
+    assert plain["asin"] == "B08JHCVHTY" and plain["price"] == {"amount": 11.99, "currency": "USD"} and plain["price_text"] == "$11.99"
+    assert offers_from["asin"] == "B0FQFB8FMG" and "a-offscreen\">$23301<" in raw("bestsellers_offers_from_cards.html")
+    assert offers_from["price"] == {"amount": 233.01, "currency": "USD"} and offers_from["price_text"] == "$233.01"
+
+
+def test_price_span_text():
+    def span(inner):
+        return P.soup(f'<span class="a-price">{inner}</span>').select_one(".a-price")
+    whole = '<span aria-hidden="true"><span class="a-price-symbol">{sym}</span><span class="a-price-whole">{w}<span class="a-price-decimal">{d}</span></span><span class="a-price-fraction">{f}</span></span>'
+    # the hidden copy without its mark: the shown parts are joined
+    assert P.price_span_text(span('<span class="a-offscreen">$23301</span>' + whole.format(sym="$", w="233", d="", f="01"))) == "$233.01"
+    assert P.parse_amount(P.price_span_text(span('<span class="a-offscreen">$1,23301</span>' + whole.format(sym="$", w="1,233", d="", f="01")))) == 1233.01
+    assert P.parse_amount(P.price_span_text(span('<span class="a-offscreen">1.23301 €</span>' + whole.format(sym="€", w="1.233", d="", f="01")))) == 1233.01
+    # a hidden copy that has its mark is the answer, as before
+    assert P.price_span_text(span('<span class="a-offscreen">$19.00</span>' + whole.format(sym="$", w="19", d=".", f="00"))) == "$19.00"
+    assert P.price_span_text(span('<span class="a-offscreen">8,99 €</span>' + whole.format(sym="€", w="8", d=",", f="99"))) == "8,99 €"
+    assert P.price_span_text(span('<span class="a-offscreen">￥2,980</span>')) == "￥2,980"
+    assert P.price_span_text(None) is None
+
+
+def test_bestsellers_all_departments_page_has_one_carousel_per_department():
+    b = P.bestsellers_page(raw("bestsellers_root_carousels.html"), US)
+    items = b["items"]
+    assert [(i["rank"], i["category"]) for i in items] == [(1, "arts-crafts"), (2, "arts-crafts"), (1, "kitchen"), (2, "kitchen")]
+    first = items[0]
+    assert first["asin"] == "B0G7NKPKCZ" and first["price"] == {"amount": 9.94, "currency": "USD"} and first["rating"]["count"] == 7307
+    assert (first["category_name"], first["category_link"]) == ("Arts, Crafts & Sewing", "https://www.amazon.com/gp/bestsellers/arts-crafts")
+    assert items[2]["category_name"] == "Kitchen & Dining"
+    # the full page saved in Sept 2026 has the same carousels; a category page's cards carry no category
+    full = P.bestsellers_page(raw("bestsellers_root.html"), US)["items"]
+    assert len(full) >= 30 and all(i["category"] and i["category_name"] and i["rank"] for i in full)
+    assert all("category" not in i for i in P.bestsellers_page(raw("bestsellers_electronics.html"), US)["items"])
+    # a carousel whose only list link is the list's own root names no department: skipped, not a crash
+    rootless = raw("bestsellers_root_carousels.html").replace('href="/gp/bestsellers/arts-crafts/ref=zg_bs_arts-crafts_sm"', 'href="/gp/bestsellers/ref=zg_bs_sm"')
+    assert [(i["rank"], i["category"]) for i in P.bestsellers_page(rootless, US)["items"]] == [(1, "kitchen"), (2, "kitchen")]
+
+
+def test_bestsellers_all_departments_is_one_page_with_a_row_per_department(monkeypatch):
+    from amazon import fetch, rankings
+    # the same product ranks #1 in both departments
+    html = raw("bestsellers_root_carousels.html").replace("B0CQVWW5QK", "B0G7NKPKCZ")
+    monkeypatch.setattr(fetch, "page", lambda *a, **k: html)
+    out = rankings.bestsellers(country="US")
+    assert [(i["rank"], i["asin"], i["category"]) for i in out["items"]] == [
+        (1, "B0G7NKPKCZ", "arts-crafts"), (2, "B0FH4XMG94", "arts-crafts"), (1, "B0G7NKPKCZ", "kitchen"), (2, "B085DTZQNZ", "kitchen")]
+    assert out["pagination"]["total_pages"] == 1 and out["pagination"]["total_count"] == 4 and "department" in out["note"]
+    # Amazon answers the same carousels for pg=2: page 2 repeats nothing and still says there is one page
+    again = rankings.bestsellers(country="US", page=2)
+    assert again["items"] == [] and again["pagination"]["total_pages"] == 1 and again["pagination"]["total_count"] == 4
+    assert "department" in again["note"]
+    # 50 cards or more are still the one page Amazon shows: no page 2 to ask for
+    many = [{"rank": n % 6 + 1, "asin": f"B{n:09d}", "category": f"dept-{n // 6}"} for n in range(60)]
+    monkeypatch.setattr(P, "bestsellers_page", lambda *a, **k: {"items": many, "title": None, "tree": [], "tabs": [], "acp": None, "expected_count": 60})
+    out = rankings.bestsellers(country="US")
+    assert len(out["items"]) == 60 and out["pagination"]["total_pages"] == 1 and out["pagination"]["total_count"] == 60
+
+
+def test_no_featured_offer_page_takes_its_price_from_the_offers_list():
+    from amazon import fetch, products
+    html = raw("dp_B0FQFB8FMG_no_featured_offer.html")
+    assert P.buying_options_label(html) == "See All Buying Options" and P.buying_options_label(raw("dp_B07QSFHT27.html")) is None
+    page = P.product_page(html, US)
+    assert page["title"].startswith("Apple AirPods Pro 3") and page["price"] is None and page["availability"] is None and page["buybox"] is None
+
+    def offer(condition, amount, list_price=None):
+        return {"condition": condition, "price": {"amount": amount, "currency": "USD", "list_price": list_price, "savings_percent": 6.0 if list_price else None},
+                "seller": {"name": "6ave"}}
+    rows = [offer("Used - Like New", 210.0), offer("New", 233.01, 249.0), offer("New", 242.49)]
+    filled = products.fill_from_offers(dict(page), html, lambda: rows)
+    assert filled["price"] == {"amount": 233.01, "currency": "USD", "list_price": 249.0, "savings_percent": 6.0, "savings_amount": 15.99, "unit_price": None}
+    assert filled["availability"] == {"text": "See All Buying Options", "is_in_stock": True, "quantity_left": None}
+    assert filled["buybox"] is None                                   # no offer holds the buy box
+    # only used offers: the first of them
+    assert products.fill_from_offers(dict(page), html, lambda: rows[:1])["price"]["amount"] == 210.0
+    # nothing to read: the page's own answer stays
+    assert products.fill_from_offers(dict(page), html, lambda: [])["price"] is None
+
+    # a storefront in its own language names the condition in it: "Neu" is new, "Gebraucht - Wie neu" is used
+    local = [offer("Gebraucht - Wie neu", 210.0), offer("Neu", 233.01), offer("D'occasion - Comme neuf", 215.0), offer("Neuf", 240.0)]
+    assert products.fill_from_offers(dict(page), html, lambda: local)["price"]["amount"] == 233.01
+    assert products.fill_from_offers(dict(page), html, lambda: local[2:])["price"]["amount"] == 240.0
+    assert products.fill_from_offers(dict(page), html, lambda: [offer("中古品 - ほぼ新品", 210.0), offer("新品", 233.0)])["price"]["amount"] == 233.0
+
+    def refused():
+        raise fetch.AmazonBlocked("offers: blocked")
+    assert products.fill_from_offers(dict(page), html, refused)["price"] is None
+
+    def rejected():
+        raise fetch.AmazonBadRequest("offers: HTTP 400")
+    assert products.fill_from_offers(dict(page), html, rejected)["price"] is None
+
+    def never():
+        raise AssertionError("the offers list is not asked for a product with a price, or without the button")
+    priced = {"price": {"amount": 13.45}, "availability": {"text": "In Stock"}}
+    assert products.fill_from_offers(dict(priced), html, never) == priced
+    assert products.fill_from_offers(dict(page), raw("dp_B07QSFHT27.html"), never)["price"] is None
+
+
 # ---- parsers: sellers / influencers / deals / autocomplete ------------------------------------------------------
 
 def test_seller_page_and_feedback():
