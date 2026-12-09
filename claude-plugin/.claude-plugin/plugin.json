@@ -1,0 +1,13 @@
+{
+  "name": "amazon-scraper",
+  "description": "Live Amazon data for Claude: track prices, stock and sellers on a schedule.",
+  "version": "1.0.0",
+  "author": {
+    "name": "Omkar Cloud",
+    "url": "https://www.omkar.cloud"
+  },
+  "homepage": "https://www.omkar.cloud/tools/amazon-scraper",
+  "repository": "https://github.com/omkarcloud/amazon-scraper",
+  "license": "MIT",
+  "keywords": ["amazon", "price-tracker", "price-monitoring", "ecommerce"]
+}

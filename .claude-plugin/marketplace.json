@@ -1,0 +1,15 @@
+{
+  "name": "omkarcloud",
+  "description": "Claude skills from Omkar Cloud for live Amazon data.",
+  "owner": {
+    "name": "Omkar Cloud",
+    "url": "https://www.omkar.cloud"
+  },
+  "plugins": [
+    {
+      "name": "amazon-scraper",
+      "source": "./claude-plugin",
+      "description": "Live Amazon data for Claude: track prices, stock and sellers on a schedule."
+    }
+  ]
+}

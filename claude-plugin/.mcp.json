@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "omkar-cloud": {
+      "type": "http",
+      "url": "https://mcp.omkar.cloud/mcp"
+    }
+  }
+}
