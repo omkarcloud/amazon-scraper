@@ -76,17 +76,20 @@ those tiers. There a session is cookies only: every request leaves from
 another gateway address, and Amazon honours the session cookies across them
 (warm-up, delivery location, the data host's copied cookies all hold — the
 evidence is in config.py's Amazon block). Failures on the gateway send the
-marketplace's new sessions back to the tier behind it (the datacenter
-exit; JP / AU their pinned residential exit) for config.AMAZON_GATEWAY_PAUSE
-seconds (_note_failure); from there the residential switch above works as
-before.
+marketplace's new sessions to the tier behind it for
+config.AMAZON_GATEWAY_PAUSE seconds (_note_failure). Since 2026-12-10 that
+tier is a residential exit in the marketplace's own country (JP / AU their
+pinned one), not the datacenter exit: the datacenter tiers above are what
+the knob value "datacenter" still gives, and nothing rides them under
+"gateway".
 
 UPLOADS (search by image, 2026-11-20): the gateway exit re-encodes a binary
 request body on the way (StyleSnap's photo upload through it answered an
 empty match list every time; the same bytes through a datacenter exit, with
 the gateway session's cookies, answered 57 matches). So purpose "upload"
 sessions are pooled apart and never ride the gateway: they get the tier
-behind it (_proxy_for gateway=False), and the caller hands them the cookies
+behind it (_proxy_for gateway=False; a residential exit since 2026-12-10,
+which carries the bytes as they are too), and the caller hands them the cookies
 of the page session that loaded the upload form (`cookies`, as aapi does).
 A failed upload session is replaced like any other, but stays out of the
 marketplace's failure ledger (_note_failure): that ledger decides the exit
@@ -101,7 +104,8 @@ works.
 
 Failure taxonomy (scraper_errors, mapped to HTTP by route_glue):
   AmazonUpstreamError  transport failure / 5xx / unparsable body   — retryable
-  AmazonBlocked        captcha / dogs page after the fallback exit — retryable
+  AmazonBlocked        captcha / dogs page after the fallback exit,
+                       or the checkpoint page on every fresh session — retryable
   AmazonBadRequest     upstream rejected the params                 — never retried
   AmazonNotFound       ASIN / seller / page does not exist          — never retried
 """
@@ -124,6 +128,9 @@ TIMEOUT = 45
 RETRIES = 2                    # transport failures / 5xx per call
 BLOCK_RETRIES = 4              # fresh session, then fallback exit(s)
 CLICK_THROUGHS = 2             # "continue shopping" submits per call before it counts as a block
+CHECKPOINT_SESSIONS = 6        # sessions one call spends on the checkpoint page (see is_checkpoint) ...
+CHECKPOINT_GATEWAY_SESSIONS = 3    # ... the first of them on the gateway exit, the rest on the residential tier behind it
+CHECKPOINT_REASON = "checkpoint page"
 
 # User-Agent per curl_cffi fingerprint (sites.py `fingerprint`): a current
 # browser version over the fingerprint's TLS. Bump when Amazon starts
@@ -301,18 +308,28 @@ class _Session(identity_pool.Identity):
             pass
 
 
-def _key(country, purpose="page", language=None):
-    """The pool key of a session: (marketplace, "page" | "aapi" | "upload", storefront language)."""
+OFF_GATEWAY = "off-gateway"
+
+
+def _key(country, purpose="page", language=None, off_gateway=False):
+    """The pool key of a session: (marketplace, "page" | "aapi" | "upload",
+    storefront language). `off_gateway` adds a fourth element: the key of
+    the sessions a call moves to once the gateway's sessions kept answering
+    the checkpoint page (_request). They are minted on the residential tier
+    behind the gateway and pooled apart, so the next call that moves finds
+    them warm while every other call keeps riding the gateway."""
     site = sites.site(country)
-    return (site["country"], purpose, language or site["language"])
+    key = (site["country"], purpose, language or site["language"])
+    return key + (OFF_GATEWAY,) if off_gateway else key
 
 
 def _mint(key, hint=None):
     """The pool's mint: a cold session for `key` on the egress _proxy_for
     picks (never warmed here: the first call warms it, like before)."""
-    country, purpose, language = key
+    country, purpose, language = key[:3]
     site = sites.site(country)
-    proxy, egress = _proxy_for(site, gateway=(purpose != "upload"))     # see UPLOADS above
+    # see UPLOADS above; a key with OFF_GATEWAY is a call's move off the gateway (_key)
+    proxy, egress = _proxy_for(site, gateway=(purpose != "upload" and OFF_GATEWAY not in key))
     return _Session(site, proxy, http1=(purpose == "aapi"), language=language, egress=egress)
 
 
@@ -347,12 +364,14 @@ def _proxy_for(site, gateway=True):
     (_note_failure), then a residential exit in the marketplace's country.
     Direct egress only when AMAZON_EGRESS is "direct" (a moved marketplace
     whose residential switch is disabled stays on the datacenter exit).
-    AMAZON_EGRESS "gateway" puts the gateway exit in front of all that for the
-    marketplaces in config.AMAZON_GATEWAY_EXITS (_gateway_for): any other
-    marketplace, and one whose gateway use is paused (_note_failure), gets
-    the "datacenter" behaviour above unchanged — a pinned storefront its
-    residential exit. `gateway=False` (upload sessions) always gets that
-    tier."""
+    AMAZON_EGRESS "gateway" is the gateway exit for the marketplaces in
+    config.AMAZON_GATEWAY_EXITS (_gateway_for) with ONE tier behind it, a
+    residential exit in the marketplace's own country (a pinned storefront
+    its pinned exit): any other marketplace, and one whose gateway use is
+    paused (_note_failure), gets that. No session is on a datacenter exit
+    under this knob value. `gateway=False` (upload sessions, and the
+    sessions of a call the gateway's kept answering the checkpoint page)
+    always gets that tier."""
     country = site["country"]
     gateway = _gateway_for(country) if gateway else None
     if gateway:
@@ -363,7 +382,10 @@ def _proxy_for(site, gateway=True):
         return config.amazon_country_proxy(config.AMAZON_PROXY_COUNTRY), "residential"
     egress = config.AMAZON_EGRESS
     if config.gateway_exit(egress):
-        egress = "datacenter"       # not listed or paused: the tier behind the gateway
+        # not listed, paused or asked for without the gateway: the tier behind it is a
+        # residential exit in the marketplace's own country (owner, 2026-12-10: no
+        # datacenter exit behind the gateway)
+        egress = "residential"
     if egress == "datacenter" and country not in _residential:
         return config.amazon_datacenter_proxy(), "datacenter"
     if egress in ("datacenter", "residential") or country in _residential:
@@ -389,8 +411,8 @@ def _note_failure(sess, reason):
     go); its session is simply replaced. On the gateway exit the switch is
     temporary: config.AMAZON_GATEWAY_FAILURES failures of a marketplace within
     config.AMAZON_GATEWAY_WINDOW seconds send its NEW sessions to the tier
-    behind it (_proxy_for: the datacenter exit, a pinned storefront's
-    residential exit) for config.AMAZON_GATEWAY_PAUSE seconds — so the third
+    behind it (_proxy_for: a residential exit in its own country, a pinned
+    storefront's pinned exit) for config.AMAZON_GATEWAY_PAUSE seconds — so the third
     session of a call the gateway failed twice is already on that tier —
     and then the gateway is tried again."""
     country = sess.site["country"]
@@ -424,7 +446,7 @@ def drop_session(country, purpose="page", language=None):
     on give-back when another thread is using it; a no-op when the thread's
     last call rode a session of another key."""
     sess = getattr(_local, "last", None)
-    if sess is not None and sess.key == _key(country, purpose, language):
+    if sess is not None and sess.key[:3] == _key(country, purpose, language):
         _sessions.retire(sess, "refused")
         _local.last = None
 
@@ -458,6 +480,25 @@ def is_click_through(text):
         and _CLICK_FORM_RE.search(text) is not None
 
 
+def is_checkpoint(text):
+    """Amazon's checkpoint page (amazon.com, 2026-12-10): the "To continue,
+    please click the “Continue shopping” button below" check served as a
+    FULL storefront page — HTTP 200, ~287 KB, the nav bar, no <title>,
+    `pageType: "MitigationService"` — around a POST form
+    (`id="checkpointForm"`, action /checkpoint/validate, a hidden `token`,
+    a `continueClick` button). Nothing in it says captcha, so it passed for
+    a real page and a product answered "no product page".
+
+    About 1 in 5 fresh sessions gets it on the gateway and on residential
+    exits (4 of 20 and 2 of 12; datacenter 0 of 12), and a session that got
+    it gets it for every page after, while the same product loads on the
+    next fresh session. Posting the form as it is answers a redirect to the
+    sign-in page and leaves the session marked, so the page is a block:
+    the session is retired and the call rides another (_request,
+    CHECKPOINT_SESSIONS)."""
+    return 'id="checkpointForm"' in text or 'action="/checkpoint/validate"' in text
+
+
 def is_waf_challenge(resp):
     """CloudFront / AWS WAF JavaScript challenge (202, ~2 KB, gokuProps +
     challenge.js). Needs a browser-minted aws-waf-token; a fresh session
@@ -472,6 +513,8 @@ def _blocked_reason(resp):
         return "503 dogs page"
     if is_captcha(text):
         return "captcha"
+    if is_checkpoint(text):
+        return CHECKPOINT_REASON
     if is_waf_challenge(resp):
         return "202 AWS WAF challenge"
     return None
@@ -675,7 +718,28 @@ def _request(country, method, path, *, params=None, data=None, json_body=None, h
     One session is borrowed per loop iteration — warm-up, PoW, click-through,
     locate and re-render all ride it — and given back before any back-off
     sleep; a block or a transport error marks it dead (retired on give-back)
-    and the next iteration borrows another."""
+    and the next iteration borrows another.
+
+    The checkpoint page (is_checkpoint) has its own budget: it marks one
+    session, not the exit, and the next fresh session mostly gets the real
+    page at once. So up to CHECKPOINT_SESSIONS sessions are spent on it with
+    no back-off between them, and it stays out of the exit ledger
+    (_note_failure): one call's bad draws must not move the whole
+    marketplace off the gateway. Instead the call itself moves: once
+    CHECKPOINT_GATEWAY_SESSIONS gateway sessions answered the page, its
+    remaining sessions come from the tier behind the gateway (a residential
+    exit; _key off_gateway).
+
+    The split (2026-12-10): the page came on 3 in 10 fresh gateway sessions
+    (40 of 137) and on 1 in 4 residential ones (11 of 47), so a residential
+    session is no better draw, and it is the one that costs bandwidth: the
+    residential tries are there for the hour the gateway's addresses do far
+    worse than that. Three then three (the owner's choice) leaves about 1
+    call in 3,000 without the page, and about 1 in 40 calls that draw a
+    fresh session reach a residential exit.
+    A marketplace that is not on the gateway has no tier to move to and
+    keeps drawing fresh sessions where it is. The other blocks keep
+    BLOCK_RETRIES and their back-off."""
     site = sites.site(country)
     key = _key(country, purpose, language)
     url = path if path.startswith("http") else site["base"] + path
@@ -683,11 +747,13 @@ def _request(country, method, path, *, params=None, data=None, json_body=None, h
     wanted = (postal_code or site["postal_code"]) if purpose == "page" and (locate or locate_first) else None
     # An upload session sits on the tier behind the gateway by choice (see
     # UPLOADS), so its failures say nothing about the exit the marketplace's
-    # pages ride: counted, two failed uploads would move the whole marketplace
-    # off the gateway to residential exits for good (_note_failure).
+    # pages ride and stay out of the ledger (_note_failure). Under the
+    # "datacenter" knob value two counted ones would move the whole
+    # marketplace to residential exits for good.
     counted = purpose != "upload"
     attempt = 0
     blocks = 0
+    checkpoints = 0
     clicks = [0]
     delay = 0.0
     while True:
@@ -734,6 +800,15 @@ def _request(country, method, path, *, params=None, data=None, json_body=None, h
                 if attempt > RETRIES:
                     raise AmazonUpstreamError(f"{label}: {type(e).__name__}: {e}")
                 delay = 0.5 * attempt
+                continue
+            if reason and CHECKPOINT_REASON in reason:
+                sess.dead = True
+                checkpoints += 1
+                if checkpoints >= CHECKPOINT_SESSIONS:
+                    raise AmazonBlocked(f"{label}: Amazon answered its {CHECKPOINT_REASON} on {checkpoints} sessions in a row")
+                if checkpoints >= CHECKPOINT_GATEWAY_SESSIONS and sess.egress == "gateway":
+                    key = _key(country, purpose, language, off_gateway=True)
+                delay = 0.0
                 continue
             if reason:
                 blocks += 1
@@ -824,7 +899,7 @@ def page_cookies(country, language=None):
     fan-out). When the thread made no such call, a pooled page session's."""
     key = _key(country, "page", language)
     sess = getattr(_local, "last", None)
-    if sess is not None and sess.key == key and not sess.dead:
+    if sess is not None and sess.key[:3] == key and not sess.dead:
         return list(sess.cookie_snapshot)
     with _sessions.lend(key) as sess:
         return sess.snapshot_cookies()

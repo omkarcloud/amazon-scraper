@@ -32,7 +32,6 @@ import time
 import fastjson
 from amazon import fetch, parsers as P
 from amazon.shared import context
-from cache import DontCache
 from scraper_utils import pictures
 
 COUNTRIES = ("US", "GB", "DE", "FR", "IT", "ES", "IN", "JP")
@@ -99,7 +98,5 @@ def search_by_image(image, country=None, language=None):
     except ValueError:
         fetch.dump_debug("stylesnap_upload", resp.text or "")
         raise fetch.AmazonUpstreamError(f"search-by-image upload: non-JSON body ({(resp.text or '')[:80]!r})")
-    out = {"image": image, **P.image_search(payload, site), "country": site["country"], "domain": site["host"]}
-    # nothing matched is a real answer, but a passing upload hiccup looks the
-    # same: not kept for the cache's hours
-    return out if out["matches_count"] else DontCache(out)
+    # the route is not cached (its matches carry prices, amazon/cache_config.py)
+    return {"image": image, **P.image_search(payload, site), "country": site["country"], "domain": site["host"]}

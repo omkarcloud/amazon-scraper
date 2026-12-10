@@ -60,9 +60,9 @@ def test_refused_with_a_fresh_token_is_blocked(amazon):
         I.search_by_image("https://example.com/a.jpg", "US")
 
 
-def test_nothing_matched_is_not_cached_and_other_marketplaces_are_refused(amazon):
+def test_nothing_matched_is_an_empty_answer_and_other_marketplaces_are_refused(amazon):
     amazon.answers = [SimpleNamespace(status_code=200, text='{"queryId": "q", "searchResults": []}')]
     out = I.search_by_image("https://example.com/a.jpg", "US")
-    assert isinstance(out, I.DontCache) and out.data["results"] == [] and out.data["matches_count"] == 0
+    assert out["results"] == [] and out["matches_count"] == 0
     with pytest.raises(I.fetch.AmazonBadRequest, match="marketplaces"):
         I.search_by_image("https://example.com/a.jpg", "CA")

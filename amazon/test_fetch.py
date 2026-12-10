@@ -77,8 +77,9 @@ def pool(monkeypatch):
     queue, minted = [], []
 
     def fake_mint(key, hint=None):
-        country, purpose, language = key
-        sess = fetch._Session(sites.site(country), None, http1=(purpose == "aapi"), language=language)
+        country, purpose, language = key[:3]
+        sess = fetch._Session(sites.site(country), None, http1=(purpose == "aapi"), language=language,
+                              egress=p.egress_of(key))
         sess.curl.close()
         sess.curl = FakeCurl(queue.pop(0) if queue else [])
         minted.append(sess)
@@ -88,6 +89,7 @@ def pool(monkeypatch):
     p.clear()
     p._mint_fn = fake_mint
     p.minted = minted
+    p.egress_of = lambda key: "direct"
     p.script = lambda *per_session: queue.extend(list(r) for r in per_session)
     fetch._local.last = None
     yield p
@@ -214,7 +216,7 @@ def _failed(country, egress):
 @hosted_only
 def test_gateway_egress_rides_each_listed_marketplaces_own_gateway_exit(tiers):
     assert _exit_of("US") == ("gateway", "gateway") and _exit_of("DE") == ("gateway", "gateway")
-    assert _exit_of("FR") == ("http://dc", "datacenter")            # not listed: the datacenter tier as before
+    assert _exit_of("FR") == ("http://res-fr", "residential")       # not listed: the residential tier behind the gateway
     assert _exit_of("JP") == ("http://pin-jp", "residential")       # a pinned storefront that is not listed
     fetch.config.AMAZON_GATEWAY_EXITS = {"US": "gateway", "FR": "gateway:fr", "JP": "gateway:jp", "NL": "gateway:de"}
     assert _exit_of("FR") == ("gateway:fr", "gateway")                      # its own country's gateway
@@ -240,13 +242,11 @@ def test_gateway_failures_pause_it_for_that_marketplace_then_it_is_tried_again(t
     assert _exit_of("DE") == ("gateway", "gateway")
     clock[0] += 5
     _failed("DE", "gateway")
-    assert _exit_of("DE") == ("http://dc", "datacenter")            # two inside the window: datacenter exits
+    assert _exit_of("DE") == ("http://res-de", "residential")       # two inside the window: residential exits, no datacenter
     assert _exit_of("US") == ("gateway", "gateway")                         # per marketplace
-    assert fetch._dc_failures == {} and not fetch._residential     # gateway failures never count towards residential
-    _failed("DE", "datacenter")
-    _failed("DE", "datacenter")
-    assert _exit_of("DE") == ("http://res-de", "residential")       # the datacenter tier escalates as before
-    fetch._residential.clear()
+    _failed("DE", "residential")
+    _failed("DE", "residential")
+    assert fetch._dc_failures == {} and not fetch._residential     # ... for the pause only: nothing moves for good
     clock[0] += fetch.config.AMAZON_GATEWAY_PAUSE + 1
     assert _exit_of("DE") == ("gateway", "gateway")                         # the pause is over
 
@@ -287,7 +287,7 @@ def test_gateway_session_keeps_cookies_in_the_gateways_own_jar():
 @hosted_only
 def test_upload_sessions_never_ride_the_gateway(tiers):
     assert _exit_of("US") == ("gateway", "gateway")
-    assert fetch._proxy_for(sites.site("US"), gateway=False) == ("http://dc", "datacenter")
+    assert fetch._proxy_for(sites.site("US"), gateway=False) == ("http://res-us", "residential")
     assert fetch._proxy_for(sites.site("JP"), gateway=False) == ("http://pin-jp", "residential")
 
 
@@ -307,8 +307,8 @@ def test_upload_is_multipart_on_its_own_session_with_the_page_cookies(pool, monk
 
 
 def test_a_failed_upload_stays_out_of_the_marketplaces_failure_ledger(pool, monkeypatch):
-    """An upload session is on the datacenter tier by choice: counted, two
-    failed uploads would move the marketplace's pages off the gateway for good."""
+    """An upload session is off the gateway by choice: its failures say
+    nothing about the exit the marketplace's pages ride."""
     noted = []
     monkeypatch.setattr(fetch, "_note_failure", lambda sess, reason: noted.append((sess.key[1], reason)))
     part = ("explore-looks.jpg", "explore-looks.jpg", "image/jpeg", b"\xff\xd8\xff jpeg")
@@ -323,3 +323,125 @@ def test_a_failed_upload_stays_out_of_the_marketplaces_failure_ledger(pool, monk
     with pytest.raises(fetch.AmazonBlocked):
         fetch.page("US", "/dp/B000", locate=False)
     assert noted == [("page", "captcha")]                   # a page failure counts as before
+
+
+# ---- the checkpoint page ---------------------------------------------------------------------------
+
+def _fixture(name):
+    import gzip
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", name + ".gz")
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        return f.read()
+
+
+CHECKPOINT = _fixture("us_checkpoint.html")
+HOME = "<html>home</html>"
+
+
+def test_the_checkpoint_page_is_a_block_and_real_pages_are_not():
+    assert fetch.is_checkpoint(CHECKPOINT)
+    assert fetch._blocked_reason(Resp(text=CHECKPOINT)) == fetch.CHECKPOINT_REASON
+    # the page it stood in for, the old click-through (its own handling) and a search page
+    for name in ("dp_B00939I7EK.html", "dp_B0FQFB8FMG_no_featured_offer.html", "de_click_through.html",
+                 "search_laptop_p2.html"):
+        assert not fetch.is_checkpoint(_fixture(name)), name
+    assert fetch._blocked_reason(Resp(text=_fixture("dp_B00939I7EK.html"))) is None
+
+
+def test_a_checkpoint_page_sends_the_call_to_fresh_sessions_at_once(pool, monkeypatch):
+    """A marked session is retired and the call rides the next one with no
+    back-off and nothing written to the exit ledger, on the checkpoint
+    page's own budget: the fixture's BLOCK_RETRIES = 1 would end the call
+    at the first captcha. The check on a warm-up counts the same."""
+    noted, slept = [], []
+    monkeypatch.setattr(fetch, "_note_failure", lambda sess, reason: noted.append(reason))
+    monkeypatch.setattr(fetch.time, "sleep", slept.append)
+    pool.script([Resp(text=HOME), Resp(text=CHECKPOINT)],             # session 1: the product answers the check
+                [Resp(text=CHECKPOINT)],                               # session 2: its homepage warm-up does
+                [Resp(text=HOME), Resp(text="<html>product</html>")])
+    assert fetch.page("US", "/dp/B000", locate=False) == "<html>product</html>"
+    first, second, third = pool.minted
+    assert first.dead and first.closed and second.dead and second.closed
+    assert not third.dead and pool.stats(third.key)["idle"] == 1
+    assert noted == [] and slept == []
+
+
+def test_a_checkpoint_page_on_every_session_ends_as_a_block_never_as_a_missing_page(pool):
+    pool.script(*([Resp(text=HOME), Resp(text=CHECKPOINT)] for _ in range(fetch.CHECKPOINT_SESSIONS + 2)))
+    with pytest.raises(fetch.AmazonBlocked, match="checkpoint page on 6 sessions"):
+        fetch.page("US", "/dp/B000", locate=False)
+    assert len(pool.minted) == fetch.CHECKPOINT_SESSIONS == 6 and all(sess.dead for sess in pool.minted)
+    # a marketplace that is not on the gateway has no tier to move to: every session is of the same key
+    assert {sess.key for sess in pool.minted} == {("US", "page", "en_US")}
+
+
+def test_after_three_checkpoint_pages_on_the_gateway_the_call_moves_to_the_tier_behind_it(pool):
+    """The fourth session of the call is minted off the gateway and pooled
+    under its own key; the call after it starts on the gateway again."""
+    pool.egress_of = lambda key: "residential" if fetch.OFF_GATEWAY in key else "gateway"
+    pool.script(*([Resp(text=HOME), Resp(text=CHECKPOINT)] for _ in range(fetch.CHECKPOINT_GATEWAY_SESSIONS)),
+                [Resp(text=HOME), Resp(text="<html>product</html>")])
+    assert fetch.page("US", "/dp/B000", locate=False) == "<html>product</html>"
+    assert fetch.CHECKPOINT_GATEWAY_SESSIONS == 3
+    assert [sess.egress for sess in pool.minted] == ["gateway"] * 3 + ["residential"]
+    moved = pool.minted[3]
+    assert moved.key == ("US", "page", "en_US", fetch.OFF_GATEWAY) and pool.stats(moved.key)["idle"] == 1
+    assert pool.stats(("US", "page", "en_US"))["idle"] == 0
+    assert fetch.page_cookies("US") == moved.cookie_snapshot           # the session the call ended on
+    fetch.drop_session("US")                                           # ... and the one a title-less page retires
+    assert moved.closed
+    pool.script([Resp(text=HOME), Resp(text="<html>next</html>")])
+    assert fetch.page("US", "/dp/B001", locate=False) == "<html>next</html>" and pool.minted[4].egress == "gateway"
+
+
+def test_an_off_gateway_key_mints_on_the_tier_behind_the_gateway(monkeypatch):
+    asked = []
+    monkeypatch.setattr(fetch, "_proxy_for", lambda site, gateway=True: asked.append(gateway) or (None, "direct"))
+    for key in (fetch._key("US"), fetch._key("US", off_gateway=True), fetch._key("US", "upload")):
+        fetch._mint(key).close()
+    assert asked == [True, False, False]
+
+
+def test_other_blocks_keep_their_own_budget_beside_the_checkpoint_pages(pool, monkeypatch):
+    """Checkpoint pages spend nothing of BLOCK_RETRIES: a captcha after two
+    of them is still the call's first block (counted, as before)."""
+    noted = []
+    monkeypatch.setattr(fetch, "_note_failure", lambda sess, reason: noted.append(reason))
+    monkeypatch.setattr(fetch, "BLOCK_RETRIES", 2)
+    pool.script([Resp(text=HOME), Resp(text=CHECKPOINT)], [Resp(text=HOME), Resp(text=CHECKPOINT)],
+                [Resp(text=HOME), Resp(text=CAPTCHA)], [Resp(text=HOME), Resp(text="<html>product</html>")])
+    assert fetch.page("US", "/dp/B000", locate=False) == "<html>product</html>"
+    assert noted == ["captcha"] and len(pool.minted) == 4
+
+
+# ---- products._product_data: a page without a title ------------------------------------------------
+
+FULL_PAGE = '<html><div id="navbar"></div>' + "x" * 100_001 + "</html>"      # products._looks_like_storefront
+
+
+def _product_pages(monkeypatch, pages):
+    from amazon import products
+    dropped = []
+    queue = list(pages)
+    monkeypatch.setattr(products, "_product_page", lambda *a, **kw: queue.pop(0))
+    monkeypatch.setattr(products.P, "product_page", lambda html, site: {"title": "Vacuum"} if "productTitle" in html else {})
+    monkeypatch.setattr(products.fetch, "drop_session", lambda *a, **kw: dropped.append(a))
+    return products, dropped, queue
+
+
+def test_a_full_page_without_a_title_is_rendered_again_on_a_fresh_session(monkeypatch):
+    """Before, a full storefront page with no product title answered "no
+    product page" at once, on the session that would serve the next call."""
+    products, dropped, queue = _product_pages(monkeypatch, [FULL_PAGE, '<span id="productTitle">Vacuum</span>'])
+    html, data = products._product_data("B000", sites.site("US"), None)
+    assert data == {"title": "Vacuum"} and "productTitle" in html and len(dropped) == 1 and queue == []
+
+
+def test_no_title_on_every_session_is_no_product_page_for_a_full_page_and_a_block_for_a_stub(monkeypatch):
+    products, dropped, queue = _product_pages(monkeypatch, [FULL_PAGE] * 3)
+    with pytest.raises(fetch.AmazonNotFound, match="no product page"):
+        products._product_data("B000", sites.site("US"), None)
+    assert len(dropped) == products.NO_TITLE_RETRIES == 2 and queue == []
+    products, dropped, queue = _product_pages(monkeypatch, ["<html>stub</html>"] * 3)
+    with pytest.raises(fetch.AmazonBlocked, match="bot-check"):
+        products._product_data("B000", sites.site("US"), None)

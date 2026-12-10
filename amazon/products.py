@@ -45,20 +45,25 @@ def _looks_like_storefront(html):
     return len(html or "") > 100_000 and ('id="navbar' in html or 'id="nav-logo' in html)
 
 
-NO_TITLE_RETRIES = 2            # fresh sessions spent on a page that is neither a product nor a storefront page
+NO_TITLE_RETRIES = 2            # fresh sessions spent on a page that rendered without a product title
 
 
 def _product_data(product, site, locale, postal_code=None, want_reviews=False, attempts=1):
-    """(html, parsed) of a product page. A page without a title that is not
-    a full storefront page either is a block the fetch layer did not
-    recognise (interstitial, challenge stub): it is retried on a fresh
-    session and finally raised as AmazonBlocked, never as a missing product
-    — a removed ASIN is Amazon's own HTTP 404 (fetch raises AmazonNotFound),
-    and a full page without a product title is the only "no product page"."""
+    """(html, parsed) of a product page. A page without a title is rendered
+    again on a fresh session, NO_TITLE_RETRIES times, whatever it looks
+    like: a removed ASIN is Amazon's own HTTP 404 (fetch raises
+    AmazonNotFound at once), so a 200 page with no title is first of all a
+    check the fetch layer did not recognise. The checkpoint page was one
+    (fetch.is_checkpoint): full size, nav bar and all, it passed for a
+    storefront page and live products answered "no product page" on every
+    call the marked session served (2026-12-10).
+
+    Still no title after the retries: a stub / interstitial is raised as
+    AmazonBlocked, and only a full storefront page is "no product page"."""
     html = _product_page(product, site, locale, postal_code, want_reviews=want_reviews, attempts=attempts)
     data = P.product_page(html, site)
     for _ in range(NO_TITLE_RETRIES):
-        if data.get("title") or _looks_like_storefront(html):
+        if data.get("title"):
             break
         fetch.dump_debug(f"no_title_{product}", html)
         fetch.drop_session(site["country"], "page", locale)
