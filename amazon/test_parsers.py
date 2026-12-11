@@ -277,6 +277,23 @@ def test_bestsellers_page_and_acp():
     assert len(more) == 20 and more[0]["rank"] == 31 and more[-1]["rank"] == 50
     root = P.bestsellers_page(raw("bestsellers_root.html"), US)
     assert len([t for t in root["tree"] if t["path"]]) >= 30
+    assert b["empty_message"] is None and root["empty_message"] is None
+
+
+def test_an_empty_list_answers_amazons_own_message(monkeypatch):
+    """Movers & shakers and most wished for answered `items: []` with a note
+    blaming the category alias; the page itself says the list is empty."""
+    from amazon import fetch, rankings
+    html = raw("movers_electronics.html")
+    page = P.bestsellers_page(html, US)
+    assert page["items"] == [] and page["empty_message"] == (
+        "Sorry, there are no movers and shakers available in this category. Please check back later.")
+    monkeypatch.setattr(fetch, "page", lambda *a, **k: html)
+    out = rankings.bestsellers("electronics", list_type="movers_and_shakers", country="US")
+    assert out["items"] == [] and out["note"].startswith("Amazon shows no items in this list right now.")
+    assert "Sorry, there are no movers and shakers available" in out["note"] and "aliases" not in out["note"]
+    monkeypatch.setattr(fetch, "page", lambda *a, **k: "<html><h1>Best Sellers</h1></html>")
+    assert "aliases" in rankings.bestsellers("no-such-category", country="US")["note"]
 
 
 def test_bestseller_card_offers_from_price_keeps_its_decimal_mark():

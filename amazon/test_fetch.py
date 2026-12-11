@@ -445,3 +445,89 @@ def test_no_title_on_every_session_is_no_product_page_for_a_full_page_and_a_bloc
     products, dropped, queue = _product_pages(monkeypatch, ["<html>stub</html>"] * 3)
     with pytest.raises(fetch.AmazonBlocked, match="bot-check"):
         products._product_data("B000", sites.site("US"), None)
+
+
+# ---- products._product_page: looking for inline reviews -------------------------------------------
+
+def _weblab(treatment):
+    return f'<script type="a-state" data-a-state="{{&quot;key&quot;:&quot;cr-weblab-state&quot;}}">{{"e8969f":"{treatment}"}}</script>'
+
+
+T1_PAGE = "<html>" + _weblab("T1") + "</html>"
+C_PAGE = "<html>" + _weblab("C") + '<div data-hook="review">Great</div></html>'
+C_NO_REVIEWS = "<html>" + _weblab("C") + "</html>"          # a product nobody has reviewed
+
+
+@pytest.fixture
+def dp_pages(monkeypatch):
+    """fetch.page / drop_session fakes for products._product_page: answers
+    the queued pages in order and records every fetch and dropped session."""
+    from amazon import products
+    monkeypatch.setattr(products, "_t1_streak", {})
+    state = {"queue": [], "fetched": 0, "dropped": 0}
+
+    def page(*a, **kw):
+        state["fetched"] += 1
+        return state["queue"].pop(0)
+    monkeypatch.setattr(products.fetch, "page", page)
+    monkeypatch.setattr(products.fetch, "drop_session", lambda *a, **kw: state.__setitem__("dropped", state["dropped"] + 1))
+
+    def load(pages, attempts, country="US"):
+        state.update(queue=list(pages), fetched=0, dropped=0)
+        html = products._product_page("B000", sites.site(country), None, want_reviews=True, attempts=attempts)
+        return html, state["fetched"], state["dropped"]
+    return products, load
+
+
+def test_a_t1_page_is_fetched_again_on_a_fresh_session_until_one_has_reviews(dp_pages):
+    products, load = dp_pages
+    assert load([T1_PAGE, T1_PAGE, C_PAGE], attempts=5) == (C_PAGE, 3, 2)
+    assert products._t1_streak["US"] == 0
+
+
+def test_a_page_that_is_not_t1_is_final(dp_pages):
+    """A product without reviews was fetched again on the same session,
+    every attempt, and rendered the same page each time."""
+    _, load = dp_pages
+    assert load([C_NO_REVIEWS] * 5, attempts=5) == (C_NO_REVIEWS, 1, 0)
+    assert load(["<html>no reviews block</html>"] * 5, attempts=5)[1:] == (1, 0)
+
+
+def test_a_marketplace_that_serves_only_t1_stops_spending_fetches_on_reviews(dp_pages):
+    """amazon.com, 11 Dec 2026: every signed-out session is T1, so each
+    reviews call loaded its page five times and each details call twice."""
+    products, load = dp_pages
+    assert load([T1_PAGE] * 5, attempts=5)[1:] == (5, 4)            # streak 4: the last page's session is kept, not counted
+    assert load([T1_PAGE] * 5, attempts=5)[1:] == (4, 3)            # 8 = REVIEWS_HIDDEN_STREAK: no more re-fetches
+    assert products.reviews_hidden("US") and not products.reviews_hidden("GB")
+    assert load([T1_PAGE] * 5, attempts=5)[1:] == (1, 0)
+    assert load([T1_PAGE] * 2, attempts=2)[1:] == (1, 0)
+    assert load([T1_PAGE] * 5, attempts=5, country="GB")[1:] == (5, 4)     # other marketplaces keep looking
+    # a session that renders reviews again ends it
+    assert load([C_PAGE], attempts=5) == (C_PAGE, 1, 0)
+    assert not products.reviews_hidden("US")
+    assert load([T1_PAGE, C_PAGE], attempts=5) == (C_PAGE, 2, 1)
+
+
+def test_the_session_a_calls_last_look_keeps_is_counted_once(dp_pages):
+    """A call's last T1 page keeps its session, and the next call's first
+    page rides it again: counted on both, a details call (two looks) added
+    two to the streak for every fresh session it drew, and a marketplace
+    with half its sessions in C was taken for one that hides reviews after 5
+    T1 sessions in a row, not 8."""
+    products, load = dp_pages
+    for streak in range(1, products.REVIEWS_HIDDEN_STREAK):
+        assert load([T1_PAGE] * 2, attempts=2)[1:] == (2, 1)
+        assert products._t1_streak["US"] == streak and not products.reviews_hidden("US")
+    assert load([T1_PAGE] * 2, attempts=2)[1:] == (1, 0) and products.reviews_hidden("US")
+    # a last look that has reviews still starts the count again
+    products._t1_streak["US"] = 3
+    assert load([T1_PAGE, C_PAGE], attempts=2) == (C_PAGE, 2, 1) and products._t1_streak["US"] == 0
+
+
+def test_pages_fetched_without_wanting_reviews_are_not_counted(dp_pages, monkeypatch):
+    products, _ = dp_pages
+    monkeypatch.setattr(products.fetch, "page", lambda *a, **kw: T1_PAGE)
+    for _ in range(products.REVIEWS_HIDDEN_STREAK + 1):
+        products._product_page("B000", sites.site("US"), None)
+    assert not products.reviews_hidden("US")

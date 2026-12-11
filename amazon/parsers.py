@@ -1316,6 +1316,10 @@ def bestsellers_page(html_text, site):
         "tree": tree,
         "tabs": tabs,
         "acp": acp,
+        # Amazon's own words for a list it has no items in, in the grid where the cards would be: "Sorry, there are
+        # no movers and shakers available in this category. Please check back later." (every movers, most wished
+        # for and most gifted list on US, GB, DE and IN, 11 Dec 2026, in a real Chrome too)
+        "empty_message": None if items or recs else first_text(doc, ".p13n-desktop-grid h4"),
     }
 
 

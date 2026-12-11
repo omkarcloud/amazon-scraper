@@ -91,9 +91,12 @@ def bestsellers(category="", list_type="best_sellers", country=None, language=No
     if by_department:
         out["note"] = ("Without `category`, Amazon shows the first ranks of each department it features; every item carries its "
                        "`category`. Pass a `category` path for that department's full top 100.")
+    elif not unique and data.get("empty_message"):
+        # Amazon's page says the list is empty (movers & shakers, most wished for and most gifted, every
+        # category on US, GB, DE and IN since September 2026 at least): the category is right, the list is not there
+        out["note"] = f"Amazon shows no items in this list right now. Its page says: \"{data['empty_message']}\""
     elif not unique:
-        # category aliases differ per marketplace (amazon.de: ce-de, not
-        # electronics) and some lists are empty at times (movers & shakers)
+        # category aliases differ per marketplace (amazon.de: ce-de, not electronics)
         out["note"] = ("Amazon returned no items for this list; check `categories` for the aliases this marketplace uses, "
                        "or the list may be empty right now.")
     return out

@@ -4,16 +4,27 @@ scrape-by-url dispatcher.
 
 Reviews: Amazon renders the product page's top reviews inline only for
 sessions in its "C" treatment (about half of new sessions, sticky per
-session); the others get an empty reviews medley, and every review ajax
-route is login-gated. `_page_with_reviews` therefore drops the thread's
-session and re-fetches until a page carries reviews (bounded by
-REVIEW_ATTEMPTS), remembering sessions that never will.
+session); the others ("T1") get an empty reviews medley, and every review
+ajax route is login-gated. `_product_page` therefore drops the session and
+re-fetches until a page carries reviews (bounded by REVIEW_ATTEMPTS_*),
+and stops doing so on a marketplace that has served nothing but T1 pages
+lately (`reviews_hidden`): amazon.com put every signed-out session in T1
+(11 Dec 2026: 0 of 12 fresh sessions, a real Chrome on a US home exit
+too, desktop and phone, while GB, DE, IN and JP still served C), so each
+US details call loaded its page twice and each reviews call five times
+for nothing.
 """
+import threading
+
 from amazon import fetch, parsers as P, refs, sites
 from amazon.shared import context, fan_out, paged_result
 
 REVIEW_ATTEMPTS_DETAILS = 2      # fetches spent looking for inline reviews on /products/details
 REVIEW_ATTEMPTS_REVIEWS = 5      # … on /products/reviews (reviews are the whole point there)
+# T1 sessions in a row on one marketplace after which its calls stop re-fetching for reviews. With about half
+# of fresh sessions in C, 8 in a row by chance is under 1 in 100; one page with reviews starts the count again
+# (the session pool retires every session within AMAZON_SESSION_MAX_AGE, so fresh sessions keep sampling).
+REVIEWS_HIDDEN_STREAK = 8
 OFFERS_PER_PAGE = 10
 BULK_MAX = 10
 CONDITIONS = {"all": None, "new": "new", "used": "usedAcceptable", "used_like_new": "usedLikeNew",
@@ -25,17 +36,53 @@ CONDITIONS = {"all": None, "new": "new", "used": "usedAcceptable", "used_like_ne
 NEW_CONDITIONS = ("new", "neu", "nuevo", "nuovo", "novo", "nieuw", "ny", "nowy", "nowe", "yeni", "新品", "全新", "جديد")
 
 
+_t1_streak = {}                 # marketplace -> sessions in a row that rendered a T1 page (no inline reviews)
+_t1_lock = threading.Lock()
+
+
+def _note_reviews(country, html, is_last=False):
+    """Count this page's session toward its marketplace's T1 streak; True
+    when it is a T1 page (no inline reviews: a fresh session may render
+    them).
+
+    `is_last`: the call's last look. Its T1 page is not counted, because its
+    session is kept: a later call rides the same session again, counts it
+    there and drops it. Counted on both, one session was two of the streak,
+    8 pages in a row were 5 sessions (1 in 32 by chance, not 1 in 256), and
+    a marketplace that renders reviews for half its sessions was taken for
+    one that hides them until its sessions aged out."""
+    has_reviews = 'data-hook="review"' in html
+    is_t1 = not has_reviews and P.review_treatment(html) == "T1"
+    with _t1_lock:
+        if has_reviews:
+            _t1_streak[country] = 0
+        elif is_t1 and not is_last:
+            _t1_streak[country] = _t1_streak.get(country, 0) + 1
+    return is_t1
+
+
+def reviews_hidden(country):
+    """True while the marketplace's last REVIEWS_HIDDEN_STREAK sessions all
+    rendered T1 pages: Amazon shows signed-out visitors no review text
+    there, and a fresh session would only render the same page again."""
+    return _t1_streak.get(country, 0) >= REVIEWS_HIDDEN_STREAK
+
+
 def _product_page(asin, site, locale, postal_code=None, want_reviews=False, attempts=1):
-    """The dp page HTML, re-fetched on a fresh session while it lacks
-    inline reviews (when wanted)."""
+    """The dp page HTML, re-fetched on a fresh session while it is a T1 page
+    (when reviews are wanted). A page in any other state is final: a product
+    without reviews renders the same on every session, and re-fetching it on
+    the same session (as before) rendered the same page again."""
     html = None
     for attempt in range(max(attempts, 1)):
         html = fetch.page(site["country"], f"/dp/{asin}", {"th": "1", "psc": "1"}, referer=f"{site['base']}/s?k={asin}",
                           postal_code=postal_code, language=locale, label=f"product {asin}")
-        if not want_reviews or 'data-hook="review"' in html:
+        is_last = attempt >= attempts - 1
+        if not want_reviews or not _note_reviews(site["country"], html, is_last):
             break
-        if P.review_treatment(html) == "T1" and attempt < attempts - 1:
-            fetch.drop_session(site["country"], "page", locale)
+        if is_last or reviews_hidden(site["country"]):
+            break
+        fetch.drop_session(site["country"], "page", locale)
     return html
 
 
@@ -172,6 +219,11 @@ def reviews(product, country=None, language=None):
     site, locale = context(country, language)
     html, data = _product_data(product, site, locale, want_reviews=True, attempts=REVIEW_ATTEMPTS_REVIEWS)
     rows = data.get("top_reviews") or []
+    is_partial = not rows and P.review_treatment(html) == "T1"
+    note = "Amazon shows the top reviews on the product page; full review pagination requires a signed-in customer."
+    if is_partial:
+        note = (f"{site['host']} showed no review text on this product's page: Amazon shows signed-out visitors the rating, "
+                "its AI summary and the review quotes in `customers_say` (`aspects[].snippets`, each with its `review_id`).")
     return {
         "asin": data.get("asin") or product,
         "title": data.get("title"),
@@ -180,8 +232,8 @@ def reviews(product, country=None, language=None):
         "customers_say": data.get("customers_say"),
         "reviews": rows,
         "count": len(rows),
-        "is_partial": not rows and P.review_treatment(html) == "T1",
-        "note": "Amazon shows the top reviews on the product page; full review pagination requires a signed-in customer.",
+        "is_partial": is_partial,
+        "note": note,
         "country": site["country"],
         "domain": site["host"],
     }
