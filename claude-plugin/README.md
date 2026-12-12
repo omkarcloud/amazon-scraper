@@ -1,6 +1,11 @@
 # Amazon Price Tracker by Omkar Cloud
 
-Claude finds the best-selling Amazon products for any keyword, checks their prices every morning, and tells you what changed.
+Two Amazon jobs in Claude, on live Amazon data:
+
+- **Price tracking.** Claude finds the best-selling Amazon products for any keyword, checks their prices every morning, and tells you what changed.
+- **Product research.** Claude finds products worth selling, scored from Amazon's own "bought in past month" numbers.
+
+## Price tracking
 
 ```
 # Amazon price report: 12 December 2026
@@ -11,6 +16,18 @@ Biggest drop: roborock Q10 S5+ is $60.00 cheaper, now $219.99, its lowest price 
 ```
 
 Every report shows each product's old price, new price and change, its lowest price so far, and what else moved: back in stock, low stock, a new seller, a deal, or a target price reached.
+
+## Product research
+
+```
+# Amazon product research: Pet Supplies (US), 11 December 2026
+
+Best pick: interactive dog ball 🟢 Worth testing
+The top 10 listings have 20,600+ buyers a month and make at least $402,000 a month.
+Six sellers with under 100 reviews already sell 300+ a month.
+```
+
+Name a category or your own product ideas. For each idea Claude reads the first page of Amazon and runs the five checks Amazon sellers use: demand, price, room on page one, new sellers winning, and sales spread across sellers. You get a ranked table with a sell, maybe or skip verdict, the ten listings to beat, what their buyers complain about, and the cost to aim for.
 
 ## Install
 
@@ -32,17 +49,20 @@ Say to Claude:
 - `Track these Amazon products:` and paste your links.
 - `Tell me when the Roomba goes under 220 dollars.`
 - `Run this every morning at 8.`
+- `Find me a product to sell on Amazon in pet supplies.`
+- `Is a dog car seat cover worth selling on Amazon?`
+- `Compare these ideas: posture corrector, pickleball paddles, cat water fountain.`
 
 Works with all 23 Amazon marketplaces (amazon.com, amazon.co.uk, amazon.de, amazon.in, ...).
 
 ## Pricing
 
-One call checks 10 products.
+One call checks 10 products. One product research run takes about 10 calls.
 
-| Plan | Calls a month | Products checked every day |
-|---|---|---|
-| Free | 1,000 | about 300 |
-| $16 a month | 20,000 | about 6,600 |
+| Plan | Calls a month | Products checked every day | Research runs a month |
+|---|---|---|---|
+| Free | 1,000 | about 300 | about 100 |
+| $16 a month | 20,000 | about 6,600 | about 2,000 |
 
 [See all plans](https://www.omkar.cloud/tools/amazon-scraper/pricing?utm_source=github&utm_medium=claude-plugin&utm_campaign=amazon-price-tracker)
 
@@ -50,7 +70,8 @@ One call checks 10 products.
 
 | File | What it does |
 |---|---|
-| `skills/amazon-price-tracker/SKILL.md` | The steps and the report layout Claude follows |
+| `skills/amazon-price-tracker/SKILL.md` | Price tracking: the steps and the report layout Claude follows |
+| `skills/amazon-product-research/SKILL.md` | Product research: the checks, the verdicts and the report layout |
 | `.mcp.json` | Connects Claude to the Omkar Cloud Amazon data |
 
 Questions: [contact us](https://www.omkar.cloud/contact-us).

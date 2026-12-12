@@ -1,6 +1,6 @@
 {
   "name": "omkarcloud",
-  "description": "Live web data for Claude from Omkar Cloud: Amazon prices, best sellers, stock and sellers.",
+  "description": "Live web data for Claude from Omkar Cloud: Amazon prices, product research, best sellers, stock and sellers.",
   "owner": {
     "name": "Omkar Cloud",
     "url": "https://www.omkar.cloud"
@@ -10,9 +10,9 @@
       "name": "amazon-scraper",
       "displayName": "Amazon Price Tracker by Omkar Cloud",
       "source": "./claude-plugin",
-      "description": "Find the best-selling Amazon products for any keyword, then get a price report every morning: what went down, what went up, what stayed the same.",
+      "description": "Track Amazon prices every morning (what went down, what went up, what stayed the same) and find products worth selling, scored from Amazon's own sales numbers.",
       "category": "productivity",
-      "tags": ["amazon", "price-tracker", "price-alerts", "best-sellers", "ecommerce"]
+      "tags": ["amazon", "price-tracker", "price-alerts", "product-research", "amazon-fba", "best-sellers", "ecommerce"]
     }
   ]
 }
