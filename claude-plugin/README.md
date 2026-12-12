@@ -32,8 +32,8 @@ Name a category or your own product ideas. For each idea Claude reads the first 
 ## Install
 
 1. Create a free account at [omkar.cloud](https://www.omkar.cloud/tools/amazon-scraper?utm_source=github&utm_medium=claude-plugin&utm_campaign=amazon-price-tracker). No credit card.
-2. In Claude, open **Customize → Plugins → Add → Add marketplace**, type `omkarcloud/amazon-scraper`, and click **Install**.
-3. In the plugin's **Connectors** tab, click **Connect** and sign in with your Omkar Cloud account.
+2. In Claude, open **Plugins → Add → Add marketplace**, type `omkarcloud/amazon-scraper`, and add the plugin.
+3. On the plugin's page, click **Connect** and sign in with your Omkar Cloud account.
 
 In Claude Code:
 

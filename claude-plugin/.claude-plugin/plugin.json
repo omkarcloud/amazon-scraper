@@ -2,7 +2,7 @@
   "name": "amazon-scraper",
   "displayName": "Amazon Price Tracker by Omkar Cloud",
   "description": "Two Amazon jobs in Claude, on live Amazon data. Price tracking: find the best-selling products for any keyword and get a price report every morning (went down, went up, stayed the same, lowest price so far, stock, sellers, deals). Product research: find products worth selling, scored from Amazon's own bought-in-past-month numbers, with the listings to beat and what their buyers complain about. 23 Amazon marketplaces. Free plan included.",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "author": {
     "name": "Omkar Cloud",
     "url": "https://www.omkar.cloud"
