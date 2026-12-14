@@ -9,11 +9,15 @@ keyword, the second applies them. Universal params (keyword, department
 alias, browse node, price bounds, brand name, seller, sort, page) go
 straight into the URL.
 """
+import logging
 import re
 
 from amazon import fetch, parsers as P, refs
+from amazon.summary import page_summary
 from cache import DontCache
 from amazon.shared import context, paged_result
+
+log = logging.getLogger(__name__)
 
 PER_PAGE = 24            # organic cards per page on the desktop layout (16-60 depending on layout)
 MAX_PAGES = 400
@@ -96,7 +100,17 @@ def _search_params(query=None, node=None, alias=None, page=1, sort=None, min_pri
     return params
 
 
-def _run_search(site, locale, base_params, wants, page, key="results", **extra):
+def _summary(results, site):
+    """The page's `summary` block (amazon/summary.py). It is an extra on top of
+    the results: a fault in it answers `null` and never fails the search."""
+    try:
+        return page_summary(results, site)
+    except Exception:
+        log.exception("amazon search summary failed")
+        return None
+
+
+def _run_search(site, locale, base_params, wants, page, key="results", summarize=False, **extra):
     unfiltered = {k: v for k, v in base_params.items() if k != "page"}
     extra_rh = []
     if any(wants.values()):
@@ -119,6 +133,8 @@ def _run_search(site, locale, base_params, wants, page, key="results", **extra):
     out["departments"] = parsed.get("departments")
     out["refinements"] = parsed.get("refinements")
     out["applied_refinements"] = extra_rh or None
+    if summarize:
+        out["summary"] = _summary(results, site)
     return out
 
 
@@ -128,7 +144,7 @@ def search(query, country=None, language=None, page=1, sort="relevance", categor
     params = _search_params(query=query, node=node, alias=category, page=page, sort=sort, min_price=min_price,
                             max_price=max_price, brand=brand, seller=seller)
     wants = {"is_prime": is_prime, "four_stars_and_up": four_stars_and_up, "condition": condition, "deals": deals}
-    return _run_search(site, locale, params, wants, page, query=query, country=site["country"], domain=site["host"])
+    return _run_search(site, locale, params, wants, page, summarize=True, query=query, country=site["country"], domain=site["host"])
 
 
 def category_products(node, country=None, language=None, page=1, sort="relevance", min_price=None, max_price=None,
@@ -136,7 +152,7 @@ def category_products(node, country=None, language=None, page=1, sort="relevance
     site, locale = context(country, language)
     params = _search_params(node=node, page=page, sort=sort, min_price=min_price, max_price=max_price, brand=brand)
     wants = {"is_prime": is_prime, "four_stars_and_up": four_stars_and_up, "condition": condition, "deals": deals}
-    return _run_search(site, locale, params, wants, page, node_id=node, country=site["country"], domain=site["host"])
+    return _run_search(site, locale, params, wants, page, summarize=True, node_id=node, country=site["country"], domain=site["host"])
 
 
 def lookup(identifier, country=None, language=None):

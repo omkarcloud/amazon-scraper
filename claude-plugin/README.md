@@ -20,14 +20,25 @@ Every report shows each product's old price, new price and change, its lowest pr
 ## Product research
 
 ```
-# Amazon product research: Pet Supplies (US), 11 December 2026
+# Amazon product research: Kitchen & Dining (US), 12 December 2026
 
-Best pick: interactive dog ball 🟢 Worth testing
-The top 10 listings have 20,600+ buyers a month and make at least $402,000 a month.
-Six sellers with under 100 reviews already sell 300+ a month.
+Best pick: titanium cutting board 🟢 Worth testing
+The top 10 listings have 44,000+ buyers a month and make at least $2,209,000 a month.
+Five sellers with under 100 reviews already sell 300+ a month, and the idea holds on a second search.
+
+Runners-up: rolling knife sharpener 🟢 and sourdough starter kit 🟡.
+
+What I went through: 250 products on Amazon's lists → 10 ideas → 480 listings on page one
+→ 3 finalists checked again on a second search and page two.
 ```
 
-Name a category or your own product ideas. For each idea Claude reads the first page of Amazon and runs the five checks Amazon sellers use: demand, price, room on page one, new sellers winning, and sales spread across sellers. You get a ranked table with a sell, maybe or skip verdict, the ten listings to beat, what their buyers complain about, and the cost to aim for.
+Name a category or your own product ideas. Claude works in three passes:
+
+1. **Wide.** It reads about 250 products on Amazon's New Releases and Best Sellers and picks ten product ideas.
+2. **Screen.** For each idea it reads page one of Amazon. The answer carries the five checks Amazon sellers use (demand, price, room on page one, new sellers winning, sales spread across sellers) and a verdict.
+3. **Deep.** The three best ideas are checked again in one call each: a second search, page two, the brands and sellers behind the top 10, and what their buyers complain about.
+
+You get a ranked table with a sell, maybe or skip verdict for all ten ideas, a best pick with the ten listings to beat and the cost to aim for, and two runners-up.
 
 ## Install
 
@@ -57,12 +68,12 @@ Works with all 23 Amazon marketplaces (amazon.com, amazon.co.uk, amazon.de, amaz
 
 ## Pricing
 
-One call checks 10 products. One product research run takes about 10 calls.
+One call checks 10 products. One product research run takes about 19 calls.
 
 | Plan | Calls a month | Products checked every day | Research runs a month |
 |---|---|---|---|
-| Free | 1,000 | about 300 | about 100 |
-| $16 a month | 20,000 | about 6,600 | about 2,000 |
+| Free | 1,000 | about 300 | about 50 |
+| $16 a month | 20,000 | about 6,600 | about 1,000 |
 
 [See all plans](https://www.omkar.cloud/tools/amazon-scraper/pricing?utm_source=github&utm_medium=claude-plugin&utm_campaign=amazon-price-tracker)
 
@@ -71,7 +82,7 @@ One call checks 10 products. One product research run takes about 10 calls.
 | File | What it does |
 |---|---|
 | `skills/amazon-price-tracker/SKILL.md` | Price tracking: the steps and the report layout Claude follows |
-| `skills/amazon-product-research/SKILL.md` | Product research: the checks, the verdicts and the report layout |
+| `skills/amazon-product-research/SKILL.md` | Product research: the three passes, the checks, the verdicts and the report layout |
 | `.mcp.json` | Connects Claude to the Omkar Cloud Amazon data |
 
 Questions: [contact us](https://www.omkar.cloud/contact-us).

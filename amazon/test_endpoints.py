@@ -51,6 +51,20 @@ def test_search():
     assert body["results"] and "Atomic Habits" in body["results"][0]["title"]
 
 
+def test_niche():
+    body = call("/amazon/niche", query="rolling knife sharpener", second_query="knife sharpener roller")
+    assert len(body["top_10"]) == 10 and body["page_one"]["verdict"] in ("worth_testing", "maybe", "skip")
+    read = [row for row in body["top_10"] if "error" not in row]
+    assert len(read) >= 8 and read[0]["title"] and read[0]["link"].startswith("https://www.amazon.com/dp/")
+    assert body["brands"]["count"] >= 1 and body["second_search"]["verdict"] and body["holds"] in (True, False)
+    assert body["page_two"]["listings_read"] and body["listings_read"] > 100
+    summary = call("/amazon/search", query="rolling knife sharpener")["summary"]
+    assert summary["top_10"]["bought_past_month"] > 0 and len(summary["top_10"]["listings"]) == 10 and summary["verdict"]
+    asins = ",".join(listing["asin"] for listing in summary["top_10"]["listings"][:3])
+    body = call("/amazon/niche", query="rolling knife sharpener", products=asins, verdict=summary["verdict"])
+    assert [row["asin"] for row in body["top_10"]] == asins.split(",") and "page_one" not in body and body["second_search"] is None
+
+
 def test_search_by_image():
     body = call("/amazon/products/search-by-image", image="https://m.media-amazon.com/images/I/71pLH5eO6jL.jpg")
     assert body["matches_count"] > 20 and body["results"] and body["results"][0]["asin"] and body["more_results"]

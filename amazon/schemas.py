@@ -23,12 +23,23 @@ from amazon.products import CONDITIONS as OFFER_CONDITIONS
 from amazon.rankings import DEAL_SORTS, LIST_TYPES
 from amazon.search import CONDITIONS, DEAL_TYPES, SORTS
 from amazon.sellers import FEEDBACK_FILTERS, FEEDBACK_PERIODS, FEEDBACK_SORTS
+from amazon.summary import VERDICTS
 from schema_fields import (BaseSchema, ChoiceField, CommaListField, Flag, LanguageCodeField, LimitField, PageField,
                            PositiveInt, Price, QueryField, RefField, StrippedString)
 from scraper_utils import pictures
 
 
 # ---- fields ---------------------------------------------------------------------------------------------------
+
+def _max_length(n):
+    """validate.Length(max=n) that lets an absent value through: an optional
+    StrippedString sent empty is None by the time validators run, and
+    validate.Length calls len() on it."""
+    def check(value):
+        if value is not None and len(value) > n:
+            raise ValidationError(f"Longer than maximum length {n}.")
+    return check
+
 
 class CountryField(StrippedString):
     """Marketplace country (ISO code; UK accepted for GB). Default US."""
@@ -121,6 +132,20 @@ class AsinListField(CommaListField):
         return out
 
 
+class OptionalAsinListField(AsinListField):
+    """AsinListField that may be left out (or sent empty): None then."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.required = False
+        self.load_default = None
+
+    def _deserialize(self, value, attr, data, **kwargs):
+        if not str(value if value is not None else "").replace(",", "").strip():
+            return None
+        return super()._deserialize(value, attr, data, **kwargs)
+
+
 _REF_KEYS = ("product", "products", "seller", "influencer", "post", "category", "query", "url")
 
 
@@ -178,6 +203,19 @@ class CategoryProductsSchema(_SearchFilters):
     def rename(self, data, **kwargs):
         data["node"] = data.pop("category")
         return data
+
+
+class NicheSchema(MarketplaceSchema):
+    """The deep check of one product idea (amazon/niche.py)."""
+    query = SearchQueryField(metadata={"description": "the product idea as a shopper types it, e.g. `rolling knife sharpener`, or an Amazon search link"})
+    second_query = StrippedString(load_default=None, validate=_max_length(200), metadata={
+        "description": "another way a shopper would type the same idea, e.g. `knife sharpener roller`: the idea is judged again on this search"})
+    products = OptionalAsinListField(metadata={
+        "description": "the top 10 ASINs of the idea (a search answer's `summary.top_10.listings`), comma-separated; "
+                       "left out, the first page of `query` is read to find them"})
+    verdict = ChoiceField(list(VERDICTS), metadata={
+        "description": "the verdict the first search gave (`summary.verdict`), to tell whether the idea `holds` on the second search; "
+                       "left out, it is read from the first page when `products` is left out too"})
 
 
 class LookupSchema(MarketplaceSchema):

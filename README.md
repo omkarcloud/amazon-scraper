@@ -41,7 +41,7 @@ curl "http://localhost:8000/products/details?product=B07QSFHT27"
 }
 ```
 
-All 22 endpoints are now live at `http://localhost:8000`.
+All 23 endpoints are now live at `http://localhost:8000`.
 
 ## ✨ What Can I Get?
 
@@ -90,19 +90,20 @@ Want to check the data before setting anything up? The same API is hosted on Rap
 
 1. [Subscribe to the free plan](https://rapidapi.com/OmkarCloud/api/best-amazon-scraper-free-1000-calls/pricing) — 1,000 calls/month, no credit card.
 2. [Open the playground](https://rapidapi.com/OmkarCloud/api/best-amazon-scraper-free-1000-calls/playground). Click **Test Endpoint** to see data.
-3. Change the parameters or pick another endpoint. All 22 have working example values.
+3. Change the parameters or pick another endpoint. All 23 have working example values.
 
 Once you're happy with the data quality, run the open-source version above for **unlimited free** data.
 
 ## 📚 Endpoints
 
-22 endpoints cover everything you need.
+23 endpoints cover everything you need.
 
 | Endpoint | Path | Returns |
 |---|---|---|
 | Product Details | `/products/details` | Price, seller, stock, delivery, specs, images, variants & reviews in one call |
 | Search Autocomplete | `/search/autocomplete` | Amazon's live search-box suggestions |
-| Search Products | `/search` | Products with sort, price, brand, Prime, rating & deal filters |
+| Search Products | `/search` | Products with sort, price, brand, Prime, rating & deal filters, plus a summary of the page: top-10 buyers, revenue & a sell / maybe / skip verdict |
+| Niche Check | `/niche` | One product idea checked in depth: the brands & sellers behind the top 10, buyer complaints, page two & a second search |
 | Product Reviews | `/products/reviews` | Top reviews, star histogram & the AI "Customers say" summary |
 | Product Offers | `/products/offers` | Every seller's offer with price, condition & delivery |
 | Product Variations | `/products/variations` | Every size, color & style with its own ASIN |
