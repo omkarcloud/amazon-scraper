@@ -15,6 +15,8 @@ list link, `query` a keyword OR a search link (refs.py).
 ref param is a link on another marketplace (amazon.de/…), that
 marketplace is used (MarketplaceSchema.pre_load).
 """
+import math
+
 from marshmallow import ValidationError, missing, post_load, pre_load, validate
 
 from amazon import refs, sites
@@ -23,7 +25,7 @@ from amazon.products import CONDITIONS as OFFER_CONDITIONS
 from amazon.rankings import DEAL_SORTS, LIST_TYPES
 from amazon.search import CONDITIONS, DEAL_TYPES, SORTS
 from amazon.sellers import FEEDBACK_FILTERS, FEEDBACK_PERIODS, FEEDBACK_SORTS
-from amazon.summary import VERDICTS
+from amazon.summary import RULE_LIMITS, VERDICTS
 from schema_fields import (BaseSchema, ChoiceField, CommaListField, Flag, LanguageCodeField, LimitField, PageField,
                            PositiveInt, Price, QueryField, RefField, StrippedString)
 from scraper_utils import pictures
@@ -106,6 +108,41 @@ class PostalCodeField(StrippedString):
         super().__init__(**kwargs)
 
 
+class RulesField(StrippedString):
+    """`rules`: the caller's own thresholds for the summary's five checks, as
+    "top_10_buyers:1000,price_from:60" (names and limits:
+    amazon/summary.py RULE_LIMITS) -> {"top_10_buyers": 1000, "price_from": 60}."""
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("load_default", None)
+        super().__init__(**kwargs)
+
+    def _deserialize(self, value, attr, data, **kwargs):
+        value = super()._deserialize(value, attr, data, **kwargs)
+        out = {}
+        for part in (value or "").split(","):
+            if not part.strip():
+                continue
+            name, colon, number = (piece.strip() for piece in part.partition(":"))
+            name = name.lower()
+            if name not in RULE_LIMITS or not colon:
+                raise ValidationError(f"'{part.strip()}' is not a rule. Write name:number pairs separated by commas, "
+                                      f"numbers without thousands separators. Names: {', '.join(RULE_LIMITS)}.")
+            if name in out:
+                raise ValidationError(f"{name} is set twice.")
+            kind, low, high = RULE_LIMITS[name]
+            try:
+                amount = float(number)
+            except ValueError:
+                amount = math.nan
+            if not low <= amount <= high or (kind is int and amount % 1):          # nan is in no range
+                raise ValidationError(f"{name} must be a {'whole ' if kind is int else ''}number from {low:,} to {high:,}.")
+            out[name] = int(amount) if amount % 1 == 0 else amount
+        if "price_from" in out and "price_to" in out and out["price_from"] >= out["price_to"]:
+            raise ValidationError("price_to must be greater than price_from.")
+        return out or None
+
+
 class AsinListField(CommaListField):
     """Comma-separated ASINs / product links (max 10)."""
 
@@ -171,6 +208,11 @@ class MarketplaceSchema(BaseSchema):
 
 # ---- search --------------------------------------------------------------------------------------------------
 
+RULES_DESCRIPTION = ("your own thresholds for the five checks behind `summary.verdict`, as name:number pairs, e.g. "
+                     "`top_10_buyers:1000,price_from:60,price_to:400`; names: " + ", ".join(f"`{name}`" for name in RULE_LIMITS)
+                     + ". A rule left out keeps the marketplace's own number (`summary.rules` shows the ones used)")
+
+
 class _SearchFilters(MarketplaceSchema):
     page = PageField(max_page=400)
     sort = ChoiceField(list(SORTS), load_default="relevance")
@@ -181,6 +223,7 @@ class _SearchFilters(MarketplaceSchema):
     is_prime = Flag()
     four_stars_and_up = Flag()
     deals = ChoiceField(list(DEAL_TYPES))
+    rules = RulesField(metadata={"description": RULES_DESCRIPTION})
 
     @post_load
     def price_order(self, data, **kwargs):
@@ -216,6 +259,7 @@ class NicheSchema(MarketplaceSchema):
     verdict = ChoiceField(list(VERDICTS), metadata={
         "description": "the verdict the first search gave (`summary.verdict`), to tell whether the idea `holds` on the second search; "
                        "left out, it is read from the first page when `products` is left out too"})
+    rules = RulesField(metadata={"description": RULES_DESCRIPTION})
 
 
 class LookupSchema(MarketplaceSchema):

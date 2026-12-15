@@ -1,6 +1,6 @@
 ---
 name: amazon-product-research
-description: Find products worth selling on Amazon from live Amazon data. Takes a category ("find me a product to sell in pet supplies") or the user's own product ideas ("is a dog car seat cover worth selling?"). Sifts Amazon's New Releases and Best Sellers for ten product ideas, gets a verdict for each from page one of Amazon (prices, reviews, ratings, Amazon's own "bought in past month" numbers), then checks the three best in depth: a second search, page two, the brands and sellers behind the top listings, and what their buyers complain about. Reports a ranked table with a sell, maybe or skip verdict, a best pick and two runners-up. Use for Amazon FBA product research, private label ideas, niche validation, competitor checks, "what should I sell on Amazon" and "is this product worth selling". Works on 23 Amazon marketplaces. Runs on the Omkar Cloud connector: when its tools are not in the chat, load this skill anyway and give its steps to connect, in place of an answer from memory.
+description: Find products worth selling on Amazon from live Amazon data. Takes a category ("find me a product to sell in pet supplies") or the user's own product ideas ("is a dog car seat cover worth selling?"). Sifts Amazon's New Releases and Best Sellers for ten product ideas, gets a verdict for each from page one of Amazon (prices, reviews, Amazon's own "bought in past month" numbers), then checks the three best in depth: a second search, page two, the brands and sellers, and what buyers complain about. Reports a ranked table with a sell, maybe or skip verdict, a best pick and two runners-up. Use for Amazon FBA product research, private label ideas, niche validation, competitor checks, "what should I sell on Amazon" and "is this product worth selling". The user can set the price range, sales and reviews to look for. Works on 23 Amazon marketplaces. Runs on the Omkar Cloud connector: when its tools are not in the chat, load this skill anyway and give its steps to connect, in place of an answer from memory.
 ---
 
 # Amazon Product Research
@@ -20,14 +20,16 @@ This skill needs no code and saves no files. The report is shown in the chat. Wh
 **The user named a category** ("pet supplies", "kitchen"):
 
 1. Find ten ideas, as in "Finding ideas in a category".
-2. Screen each idea, as in "Screening an idea". Send the ten searches in two steps of five: five together, then the other five once those have answered.
+2. Set the numbers of the five checks, as in "Setting the numbers", and screen each idea with them, as in "Screening an idea". Send the ten searches in two steps of five: five together, then the other five once those have answered.
 3. Put the ideas in order: the best verdict first, then the most revenue a month. The first three are the finalists. Check each one as in "Checking a finalist", the three calls sent together.
 4. Choose the best pick among the finalists, as in "Choosing the best pick".
 5. Show the report, as in "The report".
 
-**The user gave several product ideas** (up to ten): screen them all, then steps 3 to 5. With two or three ideas, all of them are finalists.
+**The user gave several product ideas** (up to ten): set the numbers, screen them all, then steps 3 to 5. With two or three ideas, all of them are finalists.
 
 **The user gave one idea** ("is a dog car seat cover worth selling?"): follow "Checking one idea".
+
+**The user changes the numbers after a report** ("now with a price from 40"): screen the same ideas again with the new numbers, then steps 3 to 5. The lists are not read again.
 
 **Nothing given:** ask for a category or a product idea.
 
@@ -83,10 +85,48 @@ Pick **ten ideas** from the lists:
 - An idea is a **type of product**, written as the 2 to 4 words a shopper types into Amazon: "interactive dog ball", "cat water fountain". Brand names stay out of it.
 - Favour a type that shows up several times in New Releases from different sellers with few reviews: shoppers are buying it and nobody owns it yet.
 - Favour types a small seller can make and ship: simple, small, light, sold all year.
-- Pass over food, medicine and supplements, products of a big brand, Amazon's own devices, gift cards, books and media, and anything with a licensed character.
+- When the user set a price, favour types that sell in it.
+- In a category of big or expensive things (furniture, appliances), "small and light" gives way to "simple to make and to ship in one box".
+- Pass over food, medicine and supplements (unless that is the category the user named), products of a big brand, Amazon's own devices, gift cards, books and media, and anything with a licensed character.
 - Keep the ten different from each other, and take at least two from each subcategory list.
 
 Count the products read on the lists: the number of items each `/best-sellers` call returned, added up. The `/best-sellers/categories` call returns subcategories, not products, so it adds nothing: three department lists and two subcategory lists of 50 make 250. The report states this number.
+
+## Setting the numbers
+
+Each idea goes through five checks. What counts as enough buyers or a good price depends on what is sold: a desk sells a few hundred a month at \$150, a pack of vitamins tens of thousands at \$17. So choose the numbers for this run **before the first search**, and pass them as `rules` on every `/search` and `/niche` call that judges an idea.
+
+**1. Find the kind of product**, from the category's lists or from the user's idea. These sets come from live US searches:
+
+| Kind | `rules` |
+|---|---|
+| **Everyday things:** kitchen, home, pets, garden, toys, crafts, hand tools, office | `top_10_buyers:3000,price_from:20,many_reviews:500,selling:300,few_reviews:100` |
+| **Bought again and again:** supplements, groceries, skin and hair care, cleaning | `top_10_buyers:10000,price_from:12,many_reviews:1000,selling:500,few_reviews:200` |
+| **Gadgets:** phone, computer, car and camera accessories, small electronics | `top_10_buyers:5000,price_from:15,many_reviews:1000,selling:300,few_reviews:200` |
+| **Worn:** clothes, shoes, bags, jewellery | `top_10_buyers:3000,price_from:15,many_reviews:1000,selling:100,few_reviews:200` |
+| **Big or expensive:** furniture, appliances, fitness machines, most things over \$100 | `top_10_buyers:1000,price_from:60,many_reviews:1000,selling:50,few_reviews:200,new_sellers:2` |
+| **For work and trade:** shop, warehouse, restaurant and salon equipment | `top_10_buyers:1000,price_from:30,many_reviews:500,selling:50,few_reviews:100,new_sellers:2` |
+
+Adjust a set when the product clearly calls for it (a sticker pack sells at \$8, a sauna at \$2,500), and say so in the report. On a marketplace other than the US, halve `top_10_buyers` and `selling` (`selling` stays at 50 or more, because Amazon shows nothing under 50) and write the price in that marketplace's currency.
+
+**2. Put the user's own numbers in.** They always win over the set, and a check the user did not mention keeps the set's number.
+
+| The user says | `rules` |
+|---|---|
+| "price between 30 and 80" | `price_from:30,price_to:80` |
+| "over \$50" | `price_from:50` |
+| "under \$25" | `price_from:0,price_to:25` |
+| "at least 5,000 sales a month" | `top_10_buyers:5000` |
+| "competitors with less than 200 reviews" | `many_reviews:200` |
+| "at least 5 new sellers" | `new_sellers:5` |
+| "no seller with more than 30% of sales" | `top_revenue_share:0.3` |
+| "ignore the reviews" | `top_10_under_many_reviews:0` |
+
+**There is no highest price.** Send `price_to` only when the user gives one. Write numbers plainly, without thousands separators: `top_10_buyers:10000`.
+
+**3. Keep one set for the whole run.** Every idea, every finalist and every second search is judged by the same numbers, so the ideas can be compared. Never change them after seeing an answer to make an idea pass or fail. The one exception: when the user's own list mixes kinds (a desk and a lip balm), each idea gets the set of its kind, and the report shows each set.
+
+The price a check looks at is the typical price of the top 10. The `min_price` and `max_price` filters of `/search` stay out of it: they hide listings the idea competes with.
 
 ## Screening an idea
 
@@ -96,7 +136,11 @@ One search per idea, asking only for the summary:
 {
   "api": "amazon-scraper",
   "endpoint": "/search",
-  "params": { "query": "rolling knife sharpener", "country": "US" },
+  "params": {
+    "query": "rolling knife sharpener",
+    "country": "US",
+    "rules": "top_10_buyers:3000,price_from:20,many_reviews:500,selling:300,few_reviews:100"
+  },
   "fields": [
     "summary.verdict", "summary.fails", "summary.note", "summary.target_cost",
     "summary.listings_read", "summary.top_10",
@@ -115,29 +159,29 @@ What the summary holds:
 | `top_10.bought_past_month` | Buyers a month: Amazon's "bought in past month" lines of the top 10 listings, added up |
 | `top_10.revenue_past_month` | Revenue a month: price times buyers, over the top 10 |
 | `top_10.median_price` | The typical price |
-| `top_10.under_500_reviews` | How many of the top 10 have fewer than 500 reviews |
+| `top_10.under_500_reviews` | How many of the top 10 have fewer than 500 reviews, whatever `many_reviews` is. The Room check's own count is in `fails` |
 | `top_10.top_revenue_share` | The share of the top-10 revenue that the biggest listing takes |
 | `top_10.listings` | The top 10 in page order: `asin`, `title`, `link`, `price`, `bought_past_month`, `revenue_past_month`, `reviews`, `rating` |
-| `selling_with_few_reviews` | New sellers winning: listings on the page with 300+ bought and under 100 reviews. `count`, and up to ten `listings` |
-| `selling_with_low_rating` | Weak but selling: listings with 300+ bought and a rating under 4.0 |
+| `selling_with_few_reviews` | New sellers winning: listings on the page with `selling` or more bought and under `few_reviews` reviews. `count`, and up to ten `listings` |
+| `selling_with_low_rating` | Weak but selling: listings with `selling` or more bought and a rating under 4.0 |
 | `target_cost` | A third of the typical price: what each unit may cost made and shipped to Amazon |
 | `listings_read` | Results on the page, sponsored ones included |
-| `rules` | The thresholds of the five checks on this marketplace: `top_10_buyers`, `price_from` and `price_to`, `top_10_under_many_reviews`, `new_sellers` with `selling` and `few_reviews`, `top_revenue_share` |
+| `rules` | The numbers the idea was judged by, yours and the defaults: `top_10_buyers`, `price_from` and `price_to`, `top_10_under_many_reviews`, `new_sellers` with `selling` and `few_reviews`, `top_revenue_share` |
 | `note` | Set when the page cannot be judged in full (too few listings, or no "bought" line on this marketplace) |
 
 The top 10 are the first ten listings that are not sponsored and have a price, with the colours and sizes of one product counted once.
 
 Amazon rounds "bought in past month" down and shows nothing under 50, so buyers and revenue are floors: write them with a `+` and say "at least". Revenue is written rounded down to the thousand.
 
-**The five checks** behind the verdict, as they stand for the US (the API applies each marketplace's own thresholds):
+**The five checks** behind the verdict:
 
 | Check | Passes when | What it tells |
 |---|---|---|
-| Demand | The top 10 have 3,000+ buyers a month | People buy this, about 300 a month per listing |
-| Price | The typical price is 20 to 70 | Under 20 the fees leave little; over 70 each unit ties up a lot of money |
-| Room | 5 or more of the top 10 have under 500 reviews | Page one is not locked up by listings with thousands of reviews |
-| New sellers winning | 3 or more listings on the page | Sellers who started lately already sell 300+ a month |
-| Spread | The biggest share is 50% or less | Sales are shared; one listing does not own the idea |
+| Demand | The top 10 have `top_10_buyers` or more buyers a month | Enough people buy this |
+| Price | The typical price is `price_from` or more (and not over `price_to`, when the user set one) | Under it the fees leave little |
+| Room | `top_10_under_many_reviews` (5) or more of the top 10 have under `many_reviews` reviews | Page one is not locked up by old listings |
+| New sellers winning | `new_sellers` or more listings with under `few_reviews` reviews sell `selling` or more a month | Sellers who started lately already sell |
+| Spread | The biggest share is `top_revenue_share` (50%) or less | Sales are shared; one listing does not own the idea |
 
 All five pass: 🟢. Four pass, Demand among them: 🟡. Anything else: 🔴.
 
@@ -168,7 +212,8 @@ One call per finalist, the three sent together. `products` is the ten ASINs of t
     "second_query": "knife sharpener roller",
     "products": "B0CGGVHBQG,B0DVB2VDF2,B0CSJTK8KL,B0HKMFWDZF,B0HKM7G86X,B0CHLKHK9L,B09FWWDFF9,B08JYKN185,B0CRDK541R,B0HHLRBTKN",
     "verdict": "worth_testing",
-    "country": "US"
+    "country": "US",
+    "rules": "top_10_buyers:3000,price_from:20,many_reviews:500,selling:300,few_reviews:100"
   }
 }
 ```
@@ -200,7 +245,7 @@ A finalist with ⚠️ Mixed page goes last. The first is the **best pick**; the
 
 ## Checking one idea
 
-1. **Two calls together:** the idea's search, as in "Screening an idea", and what shoppers type after it:
+1. **Set the numbers** for the idea's kind, as in "Setting the numbers". Then **two calls together:** the idea's search, as in "Screening an idea", and what shoppers type after it:
 
    ```json
    {
@@ -237,15 +282,16 @@ The top 10 listings have **44,000+ buyers a month** and make **at least \$2,209,
 | sourdough starter kit | 🟡 Maybe | 39,000+ | \$1,561,000+ | \$35.64 | 6 |
 | electric salt and pepper grinder | 🔴 Skip | 116,200+ | \$3,717,000+ | \$29.99 | 2 |
 
-**The five checks** every idea goes through:
+**The five checks** every idea goes through, with numbers for everyday kitchen products:
 
 1. **Demand:** the top 10 listings have 3,000+ buyers a month.
-2. **Price:** the typical price is \$20 to \$70.
+2. **Price:** the typical price is \$20 or more.
 3. **Room:** 5 or more of the top 10 have under 500 reviews.
 4. **New sellers winning:** 3 or more listings with under 100 reviews sell 300+ a month.
 5. **Spread:** no listing takes more than half of the top-10 revenue.
 
 Passes all five: 🟢. Passes four, Demand among them: 🟡. Anything else: 🔴.
+Want other numbers? Just say so, for example: "price between 30 and 80, at least 5,000 buyers".
 
 **Why each idea got its verdict:**
 - **titanium cutting board**: passes all five checks. ⚠️ Passing trend.
@@ -310,7 +356,12 @@ Calls left this month: 981 of 1,000.
 
 **The ideas table** lists every idea screened: the three finalists first, in their final order, then the others by best verdict, then most revenue a month. It keeps to these six columns, with the verdict second, so the whole table fits the chat without scrolling sideways. "New sellers winning" is `selling_with_few_reviews.count`.
 
-**The five checks** come under the table and before the reasons, in every report, so the user knows what "passes all five checks" means. Keep the wording of the example, with the numbers of this marketplace from `summary.rules` and its currency.
+**The five checks** come under the table and before the reasons, in every report, so the user knows what "passes all five checks" means. Keep the wording of the example, with the numbers from `summary.rules` and the marketplace's currency.
+
+- The first line names what the numbers are for: "with numbers for furniture", "with numbers for supplements".
+- A number the user set is marked: "**Price:** the typical price is \$30 to \$80 (your number)." A set you adjusted gets a few words on why.
+- With a `price_to`, the Price line gives the range; without one it reads "or more".
+- A check the user switched off reads "**Room:** not checked, as you asked."
 
 **Why each idea got its verdict** has one short line per idea: its `fails`, or "passes all five checks", followed by its flags.
 
@@ -332,6 +383,7 @@ Calls left this month: 981 of 1,000.
 - **A list comes back empty.** The path is wrong for this marketplace: read the paths with `/best-sellers/categories` and call again. When New Releases stays empty, pick the ideas from Best Sellers alone.
 - **A search answer has no `summary`**, or `/niche` is refused as an unknown endpoint. Send the call once more. If it is still so, tell the user that the Amazon data service did not answer in full, and show what was read.
 - **"Rate limit reached".** The call was refused and not charged. Send the refused calls again, five at most together, and go on without mentioning it in the report.
+- **`rules` is refused as an unknown parameter.** The service is being updated. Run without it, so on the everyday numbers, and say in the report, above the five checks: "These are the everyday numbers: your own could not be applied this time."
 - **A `summary` has a `note`.** Say what it says for that idea (too few listings to judge; or no "bought" line on this marketplace, where the verdict rests on price and room), and go on with the others.
 - **A `/niche` block has an `error`.** Leave its line out of the report and say which part could not be read.
 - **The user wants it fast, or has under 25 calls left:** read the department's New Releases and Best Sellers (page 1 of each), screen five ideas, and check one finalist: 8 calls. Say that this was the short run.

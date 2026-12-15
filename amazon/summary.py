@@ -22,12 +22,20 @@ whether one listing owns the sales.
 
 The five checks and their thresholds are in rules(); a marketplace
 outside the US sells less, so its buyer thresholds are halved, and its
-price band is the same band in round local figures.
+lowest price is the same one in a round local figure. They suit small
+everyday products. A caller with another kind of product (furniture sells
+fewer units at a higher price, a supplement many more at a lower one)
+sends its own in the `rules` parameter, by the names rules() answers:
+
+    top_10_buyers:1000,price_from:60,price_to:400
+
+There is no highest price unless the caller sets `price_to`.
 """
 import statistics
 
 TOP = 10
 MAX_LISTED = 10                 # listings shown under selling_with_few_reviews / selling_with_low_rating
+UNDER_REVIEWS = 500             # top_10.under_500_reviews counts this many whatever the rules are
 MANY_REVIEWS = 500              # a top-10 listing under this is one a newcomer can catch
 FEW_REVIEWS = 100               # a listing under this started lately
 LOW_RATING = 4.0
@@ -39,27 +47,42 @@ VARIANT_TITLE_START = 30        # under it, the titles must also share this many
 
 VERDICTS = ("skip", "maybe", "worth_testing")        # worst to best
 
-# The price band a private-label seller looks for: under it the fees leave little, over it every unit ties up
-# a lot of money. 20 to 70 in dollars, pounds and euros; elsewhere about the same band in round local figures.
-PRICE_BANDS = {
-    "USD": (20, 70), "CAD": (20, 70), "AUD": (20, 70), "SGD": (20, 70), "GBP": (20, 70), "EUR": (20, 70),
-    "MXN": (350, 1200), "BRL": (100, 350), "SEK": (200, 700), "PLN": (80, 280), "TRY": (700, 2500),
-    "AED": (75, 260), "SAR": (75, 260), "EGP": (1000, 3500), "INR": (1500, 6000), "JPY": (3000, 10000),
-    "ZAR": (350, 1300),
+# The lowest typical price: under it the fees leave little. 20 in dollars, pounds and euros; elsewhere about the
+# same in a round local figure. There is no highest one (owner decision 2026-12-15).
+PRICE_FROM = {
+    "USD": 20, "CAD": 20, "AUD": 20, "SGD": 20, "GBP": 20, "EUR": 20, "MXN": 350, "BRL": 100, "SEK": 200, "PLN": 80,
+    "TRY": 700, "AED": 75, "SAR": 75, "EGP": 1000, "INR": 1500, "JPY": 3000, "ZAR": 350,
+}
+
+# What a caller may set in `rules`: name -> (type, lowest, highest value).
+RULE_LIMITS = {
+    "top_10_buyers": (int, 0, 100_000_000),
+    "price_from": (float, 0, 100_000_000), "price_to": (float, 0.01, 100_000_000),
+    "many_reviews": (int, 1, 100_000_000), "top_10_under_many_reviews": (int, 0, TOP),
+    "selling": (int, 1, 100_000_000), "few_reviews": (int, 1, 100_000_000), "new_sellers": (int, 0, 100),
+    "low_rating": (float, 1, 5), "top_revenue_share": (float, 0.01, 1),
 }
 
 
-def rules(site):
-    """The thresholds used for this marketplace."""
+def rules(site, chosen=None):
+    """The thresholds used: this marketplace's own, with the caller's
+    (`chosen`, by the same names) in their place."""
     is_us = site["country"] == "US"
-    low, high = PRICE_BANDS.get(site["currency"], PRICE_BANDS["USD"])
-    return {
+    out = {
         "top_10_buyers": 3000 if is_us else 1500,
-        "price_from": low, "price_to": high,
+        "price_from": PRICE_FROM.get(site["currency"], PRICE_FROM["USD"]), "price_to": None,
         "many_reviews": MANY_REVIEWS, "top_10_under_many_reviews": MIN_ROOM,
         "selling": 300 if is_us else 150, "few_reviews": FEW_REVIEWS, "new_sellers": MIN_NEW_SELLERS,
         "low_rating": LOW_RATING, "top_revenue_share": MAX_SHARE,
     }
+    out.update(chosen or {})
+    # The share is read in whole percents, so its rule is too: a share of 33.6% (0.34) failed a rule of 0.338, and
+    # the line said "has 34%, needs 34% or less".
+    out["top_revenue_share"] = round(out["top_revenue_share"], 2)
+    if out["price_to"] is not None and out["price_to"] <= out["price_from"]:
+        # Only a highest price was sent, and it is under our own lowest one ("nothing over 15"): no lowest price.
+        out["price_from"] = 0
+    return out
 
 
 def _listing(result):
@@ -103,8 +126,13 @@ def _target_cost(median):
     return round(median * 100) // 30 / 10 if median is not None else None
 
 
-def page_summary(results, site):
-    r = rules(site)
+def _price_range(r):
+    low = _money(r["price_from"])
+    return f"{low} to {_money(r['price_to'])}" if r["price_to"] is not None else f"{low} or more"
+
+
+def page_summary(results, site, chosen=None):
+    r = rules(site, chosen)
     listings = counted(results)
     top = listings[:TOP]
     bought = [x["bought_past_month"] or 0 for x in top]
@@ -112,12 +140,12 @@ def page_summary(results, site):
     buyers, revenue = sum(bought), round(sum(revenues), 2)
     prices = [x["price"] for x in top]
     median = round(statistics.median(prices), 2) if prices else None
-    under = sum(1 for x in top if x["reviews"] < MANY_REVIEWS)
+    under = sum(1 for x in top if x["reviews"] < r["many_reviews"])
     share = round(max(revenues) / revenue, 2) if revenue else None
     selling = [x for x in listings if (x["bought_past_month"] or 0) >= r["selling"]]
     most_bought_first = sorted(selling, key=lambda x: -x["bought_past_month"])
-    few = [x for x in most_bought_first if x["reviews"] < FEW_REVIEWS]
-    low = [x for x in most_bought_first if x["rating"] is not None and x["rating"] < LOW_RATING]
+    few = [x for x in most_bought_first if x["reviews"] < r["few_reviews"]]
+    low = [x for x in most_bought_first if x["rating"] is not None and x["rating"] < r["low_rating"]]
     # Read from every result, the ones not counted too: an ad or a variant with the line shows that this page
     # carries it. Read from the counted listings only, a dead idea (no listing with 50 buyers, one ad with
     # "2K+ bought") was taken for a page without the line and answered "maybe" where its demand fails.
@@ -126,13 +154,14 @@ def page_summary(results, site):
     currency = site["currency"]
     checks = {
         "demand": {"passed": buyers >= r["top_10_buyers"], "value": buyers, "needs": f"{r['top_10_buyers']:,} or more buyers a month in the top 10"},
-        "price": {"passed": median is not None and r["price_from"] <= median <= r["price_to"], "value": median,
-                  "needs": f"a typical price of {r['price_from']:,} to {r['price_to']:,} {currency}"},
-        "room": {"passed": under >= MIN_ROOM, "value": under, "needs": f"{MIN_ROOM} or more of the top 10 under {MANY_REVIEWS} reviews"},
-        "new_sellers": {"passed": len(few) >= MIN_NEW_SELLERS, "value": len(few),
-                        "needs": f"{MIN_NEW_SELLERS} or more listings with {r['selling']}+ bought and under {FEW_REVIEWS} reviews"},
-        "spread": {"passed": share is not None and share <= MAX_SHARE, "value": share,
-                   "needs": f"no listing with more than {MAX_SHARE:.0%} of the top-10 revenue"},
+        "price": {"passed": median is not None and r["price_from"] <= median and (r["price_to"] is None or median <= r["price_to"]),
+                  "value": median, "needs": f"a typical price of {_price_range(r)} {currency}"},
+        "room": {"passed": under >= r["top_10_under_many_reviews"], "value": under,
+                 "needs": f"{r['top_10_under_many_reviews']} or more of the top 10 under {r['many_reviews']:,} reviews"},
+        "new_sellers": {"passed": len(few) >= r["new_sellers"], "value": len(few),
+                        "needs": f"{r['new_sellers']} or more listings with {r['selling']:,}+ bought and under {r['few_reviews']:,} reviews"},
+        "spread": {"passed": share is not None and share <= r["top_revenue_share"], "value": share,
+                   "needs": f"no listing with more than {r['top_revenue_share']:.0%} of the top-10 revenue"},
     }
     note = None
     if len(top) < TOP:
@@ -160,7 +189,7 @@ def page_summary(results, site):
         "top_10": {
             "bought_past_month": buyers, "revenue_past_month": revenue,
             "median_price": median, "min_price": min(prices) if prices else None, "max_price": max(prices) if prices else None,
-            "under_500_reviews": under, "top_revenue_share": share,
+            "under_500_reviews": sum(1 for x in top if x["reviews"] < UNDER_REVIEWS), "top_revenue_share": share,
             "listings": top,
         },
         "selling_with_few_reviews": {"count": len(few), "listings": few[:MAX_LISTED]},
@@ -178,10 +207,10 @@ def _fails(checks, buyers, median, under, new_sellers, share, r, currency):
     """One short line per failed check: what it is and what it needs."""
     lines = {
         "demand": f"Demand ({buyers:,}+ buyers, needs {r['top_10_buyers']:,})",
-        "price": f"Price ({_money(median)} {currency}, needs {r['price_from']:,} to {r['price_to']:,})" if median is not None else "Price (none shown)",
-        "room": f"Room ({under} of {TOP} under {MANY_REVIEWS} reviews, needs {MIN_ROOM})",
-        "new_sellers": f"New sellers winning ({new_sellers}, needs {MIN_NEW_SELLERS})",
-        "spread": f"Spread (one listing has {share:.0%}, needs {MAX_SHARE:.0%} or less)" if share is not None else "Spread (no sales shown)",
+        "price": f"Price ({_money(median)} {currency}, needs {_price_range(r)})" if median is not None else "Price (none shown)",
+        "room": f"Room ({under} of {TOP} under {r['many_reviews']:,} reviews, needs {r['top_10_under_many_reviews']})",
+        "new_sellers": f"New sellers winning ({new_sellers}, needs {r['new_sellers']})",
+        "spread": f"Spread (one listing has {share:.0%}, needs {r['top_revenue_share']:.0%} or less)" if share is not None else "Spread (no sales shown)",
     }
     return [lines[key] for key, check in checks.items() if check["passed"] is False]
 

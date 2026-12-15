@@ -134,14 +134,14 @@ def _second_search(answer, query):
     return {"query": query, **summary}
 
 
-def niche(query, second_query=None, products=None, verdict=None, country=None, language=None):
+def niche(query, second_query=None, products=None, verdict=None, country=None, language=None, rules=None):
     site, locale = context(country, language)
     asins = list(products or [])
-    searches = {"page_two": lambda: search.search(query, country, language, page=2)}
+    searches = {"page_two": lambda: search.search(query, country, language, page=2, rules=rules)}
     if second_query:
-        searches["second_search"] = lambda: search.search(second_query, country, language)
+        searches["second_search"] = lambda: search.search(second_query, country, language, rules=rules)
     if not asins:
-        searches["page_one"] = lambda: search.search(query, country, language)
+        searches["page_one"] = lambda: search.search(query, country, language, rules=rules)
 
     with ThreadPoolExecutor(max_workers=len(searches) + 1) as pool:
         pending = {name: pool.submit(_attempt, fn) for name, fn in searches.items()}

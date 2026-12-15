@@ -152,8 +152,7 @@ def test_all_five_checks_pass():
 
 
 @pytest.mark.parametrize("change, failed, line", [
-    (lambda rs: [r["price"].update(amount=15.0) for r in rs], "price", "Price (15 USD, needs 20 to 70)"),
-    (lambda rs: [r["price"].update(amount=70.01) for r in rs], "price", "Price (70.01 USD, needs 20 to 70)"),
+    (lambda rs: [r["price"].update(amount=15.0) for r in rs], "price", "Price (15 USD, needs 20 or more)"),
     (lambda rs: [r["rating"].update(count=500 + i) for i, r in enumerate(rs[:6])], "room", "Room (4 of 10 under 500 reviews, needs 5)"),
     (lambda rs: rs.__delitem__(slice(11, 13)), "new_sellers", "New sellers winning (1, needs 3)"),
     (lambda rs: rs[0].update(bought_past_month=5000), "spread", "Spread (one listing has 53%, needs 50% or less)"),
@@ -166,8 +165,8 @@ def test_four_checks_with_demand_is_a_maybe(change, failed, line):
     assert out["verdict"] == "maybe" and out["fails"] == [line]
 
 
-def test_the_band_edges_pass():
-    for price in (20.0, 70.0):
+def test_the_edges_pass_and_no_price_is_too_high():
+    for price in (20.0, 70.01, 2499.0):
         results = good_page()
         for r in results:
             r["price"]["amount"] = price
@@ -196,7 +195,7 @@ def test_three_checks_is_a_skip():
     for r in results:
         r["price"]["amount"] = 12.5
     out = summary.page_summary(results, US)
-    assert out["verdict"] == "skip" and out["fails"] == ["Price (12.5 USD, needs 20 to 70)", "New sellers winning (1, needs 3)"]
+    assert out["verdict"] == "skip" and out["fails"] == ["Price (12.5 USD, needs 20 or more)", "New sellers winning (1, needs 3)"]
 
 
 def test_fewer_than_ten_listings_cannot_be_judged():
@@ -213,7 +212,7 @@ def test_a_page_without_the_bought_line_is_judged_on_price_and_room():
     for r in results:
         r["price"]["amount"] = 9.0
     out = summary.page_summary(results, US)
-    assert out["verdict"] == "skip" and out["fails"] == ["Price (9 USD, needs 20 to 70)"]
+    assert out["verdict"] == "skip" and out["fails"] == ["Price (9 USD, needs 20 or more)"]
 
 
 def test_an_ad_with_the_bought_line_shows_that_the_page_carries_it():
@@ -231,12 +230,84 @@ def test_another_marketplace_has_its_own_thresholds():
         results[i] = card(i + 1, price=30.0, bought=150, reviews=20 + i)
     out = summary.page_summary(results, GB)                     # 1,600 buyers, three listings with 150+ and few reviews
     assert out["rules"]["top_10_buyers"] == 1500 and out["rules"]["selling"] == 150
-    assert out["verdict"] == "worth_testing" and out["checks"]["price"]["needs"] == "a typical price of 20 to 70 GBP"
+    assert out["verdict"] == "worth_testing" and out["checks"]["price"]["needs"] == "a typical price of 20 or more GBP"
     us = summary.page_summary(results, US)
     assert us["verdict"] == "skip" and us["fails"] == ["Demand (1,600+ buyers, needs 3,000)", "New sellers winning (0, needs 3)"]
     jp = summary.page_summary([dict(r, price={"amount": 4980}) for r in results], JP)
-    assert jp["checks"]["price"]["passed"] and jp["rules"]["price_from"] == 3000 and jp["rules"]["price_to"] == 10000
-    assert summary.page_summary(results, JP)["fails"] == ["Price (30 JPY, needs 3,000 to 10,000)"]
+    assert jp["checks"]["price"]["passed"] and jp["rules"]["price_from"] == 3000 and jp["rules"]["price_to"] is None
+    assert summary.page_summary(results, JP)["fails"] == ["Price (30 JPY, needs 3,000 or more)"]
+
+
+def test_the_callers_rules_take_the_place_of_ours():
+    """Furniture: few buyers at a high price, which our own numbers call a skip."""
+    results = page(12, price=180.0, bought=100)
+    for i, r in enumerate(results):
+        r["rating"]["count"] = 600 + i
+    results[10] = card(11, price=180.0, bought=60, reviews=150)
+    results[11] = card(12, price=180.0, bought=50, reviews=151)
+    ours = summary.page_summary(results, US)
+    assert ours["verdict"] == "skip" and [line.split(" (")[0] for line in ours["fails"]] == ["Demand", "Room", "New sellers winning"]
+    chosen = {"top_10_buyers": 1000, "price_from": 60, "many_reviews": 1000, "selling": 50, "few_reviews": 200, "new_sellers": 2}
+    out = summary.page_summary(results, US, chosen)
+    assert out["verdict"] == "worth_testing" and out["fails"] == [] and out["selling_with_few_reviews"]["count"] == 2
+    assert out["rules"] == {**summary.rules(US), **chosen}                  # a rule left out keeps our number
+    assert out["top_10"]["under_500_reviews"] == 0 and out["checks"]["room"]["value"] == 10     # the field counts what its name says
+    assert out["checks"]["room"]["needs"] == "5 or more of the top 10 under 1,000 reviews"
+
+
+def test_the_lines_carry_the_callers_numbers():
+    out = summary.page_summary(good_page(), US, {"top_10_buyers": 6000, "price_from": 12.5, "price_to": 25, "many_reviews": 100,
+                                                 "top_10_under_many_reviews": 11 - 1, "selling": 1000, "new_sellers": 1, "top_revenue_share": 0.05})
+    assert out["fails"] == ["Demand (5,000+ buyers, needs 6,000)", "Price (30 USD, needs 12.5 to 25)",
+                            f"Room ({out['checks']['room']['value']} of 10 under 100 reviews, needs 10)",
+                            "New sellers winning (0, needs 1)", "Spread (one listing has 10%, needs 5% or less)"]
+
+
+def test_only_a_highest_price_under_ours_drops_the_lowest_one():
+    results = good_page()
+    for r in results:
+        r["price"]["amount"] = 11.0
+    out = summary.page_summary(results, US, {"price_to": 15})
+    assert out["checks"]["price"]["passed"] and (out["rules"]["price_from"], out["rules"]["price_to"]) == (0, 15)
+    assert summary.rules(US, {"price_to": 50})["price_from"] == 20
+
+
+def test_a_share_rule_is_read_in_whole_percents_like_the_share():
+    results = good_page()
+    results[0]["bought_past_month"] = 2277                                  # 33.6% of the top-10 revenue
+    out = summary.page_summary(results, US, {"top_revenue_share": 0.338})
+    assert out["checks"]["spread"]["value"] == out["rules"]["top_revenue_share"] == 0.34
+    assert out["checks"]["spread"]["passed"] and out["verdict"] == "worth_testing"
+    out = summary.page_summary(results, US, {"top_revenue_share": 0.33})
+    assert out["fails"] == ["Spread (one listing has 34%, needs 33% or less)"]
+
+
+def test_zero_switches_a_check_off():
+    results = good_page()
+    for i, r in enumerate(results):
+        r["rating"]["count"] = 5000 + i
+    out = summary.page_summary(results, US, {"top_10_under_many_reviews": 0, "new_sellers": 0})
+    assert out["verdict"] == "worth_testing"
+
+
+def test_rules_schema():
+    for schema, base in ((S.SearchSchema, {"query": "desk"}), (S.NicheSchema, {"query": "desk"}), (S.CategoryProductsSchema, {"category": "172282"})):
+        data, err = load_query(schema, base)
+        assert not err and data["rules"] is None
+        data, err = load_query(schema, {**base, "rules": ""})
+        assert not err and data["rules"] is None
+        data, err = load_query(schema, {**base, "rules": " Top_10_Buyers: 1000, price_from:59.5 ,price_to:400,top_revenue_share:0.6,"})
+        assert not err and data["rules"] == {"top_10_buyers": 1000, "price_from": 59.5, "price_to": 400, "top_revenue_share": 0.6}
+    for bad, word in (("buyers:1000", "not a rule"), ("price_from", "not a rule"), ("price_from:", "number"), ("price_from:cheap", "number"),
+                      ("price_from:nan", "number"), ("price_from:-1", "number"), ("price_to:inf", "number"), ("new_sellers:2.5", "whole number"),
+                      ("top_10_under_many_reviews:11", "0 to 10"), ("top_revenue_share:50", "0.01 to 1"), ("top_10_buyers:3,000", "not a rule"),
+                      ("price_from:50,price_to:20", "greater than"), ("price_from:5,price_from:6", "twice")):
+        _, err = load_query(S.SearchSchema, {"query": "desk", "rules": bad})
+        assert err and word in str(err), (bad, err)
+
+
+def test_every_rule_shown_can_be_set():
+    assert set(summary.RULE_LIMITS) == set(summary.rules(US))
 
 
 def test_holds():
@@ -283,11 +354,19 @@ def test_search_and_category_answers_carry_the_summary(monkeypatch):
     assert "summary" not in sellers.products("A1D09S7Q0OD6TH", country="US")
 
 
+def test_the_rules_reach_every_summary(monkeypatch):
+    html = raw("search_laptop_p2.html")
+    monkeypatch.setattr(fetch, "page", lambda *a, **k: html)
+    chosen = {"price_from": 77}
+    assert search.search("laptop", country="US", rules=chosen)["summary"]["rules"]["price_from"] == 77
+    assert search.category_products("172282", country="US", rules=chosen)["summary"]["rules"]["price_from"] == 77
+
+
 def test_a_fault_in_the_summary_never_fails_the_search(monkeypatch):
     html = raw("search_laptop_p2.html")
     monkeypatch.setattr(fetch, "page", lambda *a, **k: html)
 
-    def broken(results, site):
+    def broken(results, site, rules):
         raise RuntimeError("boom")
     monkeypatch.setattr(search, "page_summary", broken)
     out = search.search("laptop", country="US")
@@ -299,7 +378,7 @@ def test_a_fault_in_the_summary_never_fails_the_search(monkeypatch):
 def test_niche_schema():
     data, err = load_query(S.NicheSchema, {"query": "rolling knife sharpener"})
     assert not err and data == {"query": "rolling knife sharpener", "second_query": None, "products": None, "verdict": None,
-                                "country": "US", "language": None}
+                                "country": "US", "language": None, "rules": None}
     data, err = load_query(S.NicheSchema, {"query": "https://www.amazon.de/s?k=messerschleifer", "second_query": " messer schleifer ",
                                            "products": "b00939i7ek, https://www.amazon.de/dp/B09SM24S8C,B00939I7EK", "verdict": "MAYBE"})
     assert not err and data["query"] == "messerschleifer" and data["second_query"] == "messer schleifer" and data["country"] == "DE"
@@ -365,6 +444,15 @@ def test_niche_without_products_reads_page_one_first(monkeypatch):
     assert out["second_search"] is None and out["second_query"] is None and out["holds"] is None
     assert out["verdict"] == out["page_one"]["verdict"]
     assert out["listings_read"] == out["page_one"]["listings_read"] + out["page_two"]["listings_read"]
+
+
+def test_niche_judges_every_page_by_the_callers_rules(monkeypatch):
+    fake_pages(monkeypatch)
+    chosen = {"price_from": 77, "selling": 1, "few_reviews": 100000}
+    out = niche.niche("laptop", second_query="notebook", country="US", rules=chosen)
+    assert out["page_one"]["rules"]["price_from"] == out["second_search"]["rules"]["price_from"] == 77
+    ours = niche.niche("laptop", second_query="notebook", country="US")
+    assert out["page_two"]["selling_with_few_reviews"]["count"] > ours["page_two"]["selling_with_few_reviews"]["count"]
 
 
 def test_niche_answers_when_a_search_fails_and_fails_when_nothing_was_read(monkeypatch):
