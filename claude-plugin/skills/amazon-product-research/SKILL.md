@@ -86,7 +86,7 @@ Pick **ten ideas** from the lists:
 - Pass over food, medicine and supplements, products of a big brand, Amazon's own devices, gift cards, books and media, and anything with a licensed character.
 - Keep the ten different from each other, and take at least two from each subcategory list.
 
-Count the products read on the lists: the number of items each list call returned, added up. The report states it.
+Count the products read on the lists: the number of items each `/best-sellers` call returned, added up. The `/best-sellers/categories` call returns subcategories, not products, so it adds nothing: three department lists and two subcategory lists of 50 make 250. The report states this number.
 
 ## Screening an idea
 
