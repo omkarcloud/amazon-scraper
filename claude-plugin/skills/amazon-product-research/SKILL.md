@@ -104,10 +104,10 @@ Each idea goes through five checks. What counts as enough buyers or a good price
 | **Bought again and again:** supplements, groceries, skin and hair care, cleaning | `top_10_buyers:10000,price_from:12,many_reviews:1000,selling:500,few_reviews:200` |
 | **Gadgets:** phone, computer, car and camera accessories, small electronics | `top_10_buyers:5000,price_from:15,many_reviews:1000,selling:300,few_reviews:200` |
 | **Worn:** clothes, shoes, bags, jewellery | `top_10_buyers:3000,price_from:15,many_reviews:1000,selling:100,few_reviews:200` |
-| **Big or expensive:** furniture, appliances, fitness machines, most things over \$100 | `top_10_buyers:1000,price_from:60,many_reviews:1000,selling:50,few_reviews:200,new_sellers:2` |
+| **Big or expensive:** furniture, appliances, fitness machines, most things over \$100 | `top_10_buyers:1000,price_from:60,many_reviews:500,selling:100,few_reviews:100` |
 | **For work and trade:** shop, warehouse, restaurant and salon equipment | `top_10_buyers:1000,price_from:30,many_reviews:500,selling:50,few_reviews:100,new_sellers:2` |
 
-Adjust a set when the product clearly calls for it (a sticker pack sells at \$8, a sauna at \$2,500), and say so in the report. On a marketplace other than the US, halve `top_10_buyers` and `selling` (`selling` stays at 50 or more, because Amazon shows nothing under 50) and write the price in that marketplace's currency.
+A product that sells fewer units gathers reviews more slowly, so its review limit is not higher than the everyday one. Adjust a set when the product clearly calls for it (a sticker pack sells at \$8, a sauna at \$2,500), and say so in the report. On a marketplace other than the US, halve `top_10_buyers` and `selling` (`selling` stays at 50 or more, because Amazon shows nothing under 50) and write the price in that marketplace's currency.
 
 **2. Put the user's own numbers in.** They always win over the set, and a check the user did not mention keeps the set's number.
 
@@ -191,7 +191,7 @@ All five pass: 🟢. Four pass, Demand among them: 🟡. Anything else: 🔴.
 |---|---|
 | ⚠️ Needs approval | Supplements, medicine, skin and beauty products, baby products, food, batteries |
 | ⚠️ Seasonal | Sold for one season or one holiday |
-| ⚠️ Fragile or bulky | Glass, ceramic, or large and heavy: costly to ship and to store |
+| ⚠️ Fragile or bulky | Glass, ceramic, or large and heavy: costly to ship and to store. In a run on big or expensive things, only for glass, ceramic or the very largest |
 | ⚠️ Electronics | Has a motor, a battery or a screen: more returns and more that can break |
 | ⚠️ Licensed | Characters, teams or logos that belong to someone |
 | ⚠️ Passing trend | A toy or gadget that took off in the last weeks |
