@@ -100,7 +100,8 @@ One search per idea, asking only for the summary:
   "fields": [
     "summary.verdict", "summary.fails", "summary.note", "summary.target_cost",
     "summary.listings_read", "summary.top_10",
-    "summary.selling_with_few_reviews", "summary.selling_with_low_rating"
+    "summary.selling_with_few_reviews", "summary.selling_with_low_rating",
+    "summary.rules"
   ]
 }
 ```
@@ -121,6 +122,7 @@ What the summary holds:
 | `selling_with_low_rating` | Weak but selling: listings with 300+ bought and a rating under 4.0 |
 | `target_cost` | A third of the typical price: what each unit may cost made and shipped to Amazon |
 | `listings_read` | Results on the page, sponsored ones included |
+| `rules` | The thresholds of the five checks on this marketplace: `top_10_buyers`, `price_from` and `price_to`, `top_10_under_many_reviews`, `new_sellers` with `selling` and `few_reviews`, `top_revenue_share` |
 | `note` | Set when the page cannot be judged in full (too few listings, or no "bought" line on this marketplace) |
 
 The top 10 are the first ten listings that are not sponsored and have a price, with the colours and sizes of one product counted once.
@@ -235,7 +237,17 @@ The top 10 listings have **44,000+ buyers a month** and make **at least \$2,209,
 | sourdough starter kit | 🟡 Maybe | 39,000+ | \$1,561,000+ | \$35.64 | 6 |
 | electric salt and pepper grinder | 🔴 Skip | 116,200+ | \$3,717,000+ | \$29.99 | 2 |
 
-**Why:**
+**The five checks** every idea goes through:
+
+1. **Demand:** the top 10 listings have 3,000+ buyers a month.
+2. **Price:** the typical price is \$20 to \$70.
+3. **Room:** 5 or more of the top 10 have under 500 reviews.
+4. **New sellers winning:** 3 or more listings with under 100 reviews sell 300+ a month.
+5. **Spread:** no listing takes more than half of the top-10 revenue.
+
+Passes all five: 🟢. Passes four, Demand among them: 🟡. Anything else: 🔴.
+
+**Why each idea got its verdict:**
 - **titanium cutting board**: passes all five checks. ⚠️ Passing trend.
 - **rolling knife sharpener**: passes all five checks, but is weaker on the second search. ⚠️ Big brand.
 - **sourdough starter kit**: fails Room (2 of 10 under 500 reviews, needs 5). ⚠️ Fragile or bulky.
@@ -296,7 +308,11 @@ Calls left this month: 981 of 1,000.
 
 **What I went through** states the real counts of this run: products read on the lists, ideas screened, listings on page one (the ten `summary.listings_read` added up), and listings in all (that plus the `listings_read` of every `/niche` answer).
 
-**The ideas table** lists every idea screened: the three finalists first, in their final order, then the others by best verdict, then most revenue a month. It keeps to these six columns, with the verdict second, so the whole table fits the chat without scrolling sideways. "New sellers winning" is `selling_with_few_reviews.count`. The **Why** list under it has one short line per idea: its `fails`, or "passes all five checks", followed by its flags.
+**The ideas table** lists every idea screened: the three finalists first, in their final order, then the others by best verdict, then most revenue a month. It keeps to these six columns, with the verdict second, so the whole table fits the chat without scrolling sideways. "New sellers winning" is `selling_with_few_reviews.count`.
+
+**The five checks** come under the table and before the reasons, in every report, so the user knows what "passes all five checks" means. Keep the wording of the example, with the numbers of this marketplace from `summary.rules` and its currency.
+
+**Why each idea got its verdict** has one short line per idea: its `fails`, or "passes all five checks", followed by its flags.
 
 **The best pick's section** has its `summary.top_10.listings` in page order, in these six columns. Names are the brand (from the `/niche` row with the same ASIN) and a few words of the title, under 45 characters. A listing with no "bought in past month" line shows "under 50" and no revenue. A listing with no reviews shows 0 and "new". Under the table come the five lines of the deep check:
 
