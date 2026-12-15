@@ -85,7 +85,7 @@ Pick **ten ideas** from the lists:
 - An idea is a **type of product**, written as the 2 to 4 words a shopper types into Amazon: "interactive dog ball", "cat water fountain". Brand names stay out of it.
 - Favour a type that shows up several times in New Releases from different sellers with few reviews: shoppers are buying it and nobody owns it yet.
 - Favour types a small seller can make and ship: simple, small, light, sold all year.
-- When the user set a price, favour types that sell in it.
+- Set the numbers first ("Setting the numbers"), then pick types whose prices on the lists sit inside the price range the checks will use, its lowest price included: an idea outside it can only fail.
 - In a category of big or expensive things (furniture, appliances), "small and light" gives way to "simple to make and to ship in one box".
 - Pass over food, medicine and supplements (unless that is the category the user named), products of a big brand, Amazon's own devices, gift cards, books and media, and anything with a licensed character.
 - Keep the ten different from each other, and take at least two from each subcategory list.
@@ -115,14 +115,15 @@ A product that sells fewer units gathers reviews more slowly, so its review limi
 |---|---|
 | "price between 30 and 80" | `price_from:30,price_to:80` |
 | "over \$50" | `price_from:50` |
-| "under \$25" | `price_from:0,price_to:25` |
+| "under \$40" | `price_to:40` |
+| "from \$5 to \$25" | `price_from:5,price_to:25` |
 | "at least 5,000 sales a month" | `top_10_buyers:5000` |
 | "competitors with less than 200 reviews" | `many_reviews:200` |
 | "at least 5 new sellers" | `new_sellers:5` |
 | "no seller with more than 30% of sales" | `top_revenue_share:0.3` |
 | "ignore the reviews" | `top_10_under_many_reviews:0` |
 
-**There is no highest price.** Send `price_to` only when the user gives one. Write numbers plainly, without thousands separators: `top_10_buyers:10000`.
+**There is no highest price.** Send `price_to` only when the user gives one. A highest price alone keeps the set's lowest one, because under it Amazon's fees leave little: "under \$40" judges \$20 to \$40. When the highest is at or under the set's lowest ("under \$15"), the API drops the lowest by itself. Send a lower `price_from` only when the user names a lower start. Write numbers plainly, without thousands separators: `top_10_buyers:10000`.
 
 **3. Keep one set for the whole run.** Every idea, every finalist and every second search is judged by the same numbers, so the ideas can be compared. Never change them after seeing an answer to make an idea pass or fail. The one exception: when the user's own list mixes kinds (a desk and a lip balm), each idea gets the set of its kind, and the report shows each set.
 
@@ -241,7 +242,7 @@ Order the finalists by:
 2. whether the idea holds on the second search;
 3. revenue a month.
 
-A finalist with ⚠️ Mixed page goes last. The first is the **best pick**; the other two are the **runners-up**.
+A finalist with ⚠️ Mixed page or ⚠️ Seasonal goes after the others: a seasonal product is a poor first product. The first is the **best pick**; the other two are the **runners-up**.
 
 ## Checking one idea
 
