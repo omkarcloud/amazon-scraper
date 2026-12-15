@@ -68,12 +68,12 @@ Works with all 23 Amazon marketplaces (amazon.com, amazon.co.uk, amazon.de, amaz
 
 ## Pricing
 
-One call checks 10 products. One product research run takes about 19 calls.
+Each product checked uses one call, so a daily check of 10 products takes about 300 calls a month. One product research run takes about 19 calls.
 
 | Plan | Calls a month | Products checked every day | Research runs a month |
 |---|---|---|---|
-| Free | 1,000 | about 300 | about 50 |
-| $16 a month | 20,000 | about 6,600 | about 1,000 |
+| Free | 1,000 | about 30 | about 50 |
+| $16 a month | 20,000 | about 650 | about 1,000 |
 
 [See all plans](https://www.omkar.cloud/tools/amazon-scraper/pricing?utm_source=github&utm_medium=claude-plugin&utm_campaign=amazon-price-tracker)
 

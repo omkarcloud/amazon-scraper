@@ -33,7 +33,7 @@ Everything lives in an `amazon-price-tracker/` folder in this chat's working fol
    - A watchlist exists and the user gave nothing new: use it as it is.
    - No watchlist and nothing given: ask for a keyword or for product links.
 
-2. **Fetch the products**, 10 per call, one country per call:
+2. **Fetch the products**, 10 at most per request, one country per request:
 
    ```json
    {
@@ -48,7 +48,7 @@ Everything lives in an `amazon-price-tracker/` folder in this chat's working fol
    }
    ```
 
-   One call uses one request of the user's plan, whether it carries 1 product or 10. The reply ends with the calls left this month.
+   **Each product that comes back with data uses one call of the user's plan:** 10 products use 10 calls. A product that could not be read is free. A longer watchlist goes in several requests, five at most together, because the API takes five requests a second. The reply ends with the calls left this month.
 
 3. **Compare** each product with its latest earlier row in `price-history.csv`, and find its lowest price over all of its rows.
 
@@ -79,7 +79,7 @@ One search call finds the products:
 - `sort` is `best_sellers`, unless the user asks for another order: `relevance`, `reviews`, `newest`, `price_low_to_high`, `price_high_to_low`.
 - Filters the user states go into `params`: `brand`, `min_price`, `max_price`, `is_prime`, `four_stars_and_up`.
 - Keep the results in their order. Pass over sponsored results and results with no price.
-- Take as many as the user asked for, 10 when they gave no number.
+- Take as many as the user asked for, 10 when they gave no number. The search uses one call, then each product uses one call per check.
 
 The first report then opens with one line naming what was found: "Found the 10 best-selling robot vacuums on Amazon US."
 
@@ -110,7 +110,7 @@ Use this layout every time, so reports are easy to compare from day to day. Prod
 - 🏪 **Lefant M210 OMNI** is now sold by HomeGoods Direct (was Amazon.com).
 - 🏷️ **eufy C28** got a deal: Limited time deal.
 
-Calls left this month: 976 of 1,000.
+Calls left this month: 959 of 1,000.
 ```
 
 **The summary line** counts every product once: went down, went up, or stayed the same. A product with no price today or no price at the last check counts as stayed the same. The date after "Since" is the date of the last check; when the last check was earlier today, write "Since the last check today".
@@ -143,7 +143,7 @@ Found the 10 best-selling robot vacuums on Amazon US.
 |---|---|---|---|---|---|
 | [roborock Q10 S5+](https://www.amazon.com/dp/B0DWXBCQVP) | \$279.99 | \$549.99 | In Stock | Amazon.com | 3.4 (1,906) |
 
-Calls left this month: 978 of 1,000.
+Calls left this month: 989 of 1,000.
 ```
 
 The "Found ..." line shows only when the products came from a keyword.
@@ -162,10 +162,11 @@ When the user asks for a daily check ("run this every morning at 8"):
    Each run reports in this chat, under the earlier reports, and reads the same files.
 
    When only a one-time task can be made, make it for the next morning, and end every scheduled run by making the next day's run the same way, so the chain never stops.
-3. **Tell the user, in three short lines:**
+3. **Tell the user, in four short lines:**
    - "Your report will show up in this chat every day at 8:00 AM, your time. Your computer can be off."
    - "If Claude asks to use Omkar Cloud, choose Always allow, so the morning check doesn't wait for you."
    - "To stop or move it, say: stop the daily price check, or: move it to 9."
+   - "It checks 10 products a day, which uses about 300 of your 1,000 calls a month." Put in the real numbers: the products on the watchlist, times 30, and the plan's calls from the reply. When that is more than the plan has, say so before making the task, and offer a shorter watchlist, a check every few days, or a bigger plan (https://www.omkar.cloud/tools/amazon-scraper/pricing?utm_source=claude-skill&utm_campaign=amazon-price-tracker).
 
 **During a scheduled run** nobody is there to answer:
 
@@ -176,10 +177,12 @@ When the user asks for a daily check ("run this every morning at 8"):
 
 ## When something is in the way
 
-- **No Omkar Cloud tools in this chat.** The user connects Omkar Cloud once: Plugins (in Claude's sidebar) → Amazon Price Tracker by Omkar Cloud → Connect, and sign in with their Omkar Cloud account (new users can sign up there). There is no API key to paste. When the plugin is connected but the tools are still missing, the user clicks **+** in the chat, opens Plugins, then Connectors, and turns omkar-cloud on. A free account at https://www.omkar.cloud/tools/amazon-scraper?utm_source=claude-skill&utm_campaign=amazon-price-tracker includes 1,000 calls a month, enough to check 300 products every day.
+- **No Omkar Cloud tools in this chat.** The user connects Omkar Cloud once: Plugins (in Claude's sidebar) → Amazon Price Tracker by Omkar Cloud → Connect, and sign in with their Omkar Cloud account (new users can sign up there). There is no API key to paste. When the plugin is connected but the tools are still missing, the user clicks **+** in the chat, opens Plugins, then Connectors, and turns omkar-cloud on. A free account at https://www.omkar.cloud/tools/amazon-scraper?utm_source=claude-skill&utm_campaign=amazon-price-tracker includes 1,000 calls a month, enough to check about 30 products every day.
 - **A product comes back with no price.** Amazon shows no featured offer for it right now. Save the row with an empty price, show "No price shown" in the report, and compare again at the next check.
 - **A product comes back with a price but no stock text.** It is in stock: save `in_stock` as `yes` with an empty `stock_text`, show "In Stock", and add no note about it.
 - **A product is missing from the reply.** The ASIN or the marketplace is wrong. Name the product in the report and ask the user to check its link.
 - **The search finds nothing.** Say so and ask for another keyword.
+- **The watchlist has more products than the plan has calls left.** Check the products the calls cover, in the watchlist's order, name the ones left out, and give the renewal date from the reply.
+- **"Rate limit reached".** The request was refused and not charged. Send it again.
 - **The plan's calls are used up.** Say so, with the renewal date from the reply, and point to https://www.omkar.cloud/tools/amazon-scraper/pricing?utm_source=claude-skill&utm_campaign=amazon-price-tracker.
 - **No files can be saved** (file creation is off for this account). Show the report, and tell the user: "Turn on Code execution and file creation in Settings → Capabilities, so I can save your prices and compare them every day." Until then, compare with the latest report in this chat.
