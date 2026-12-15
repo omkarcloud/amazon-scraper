@@ -35,7 +35,7 @@ What I went through: 250 products on Amazon's lists → 10 ideas → 480 listing
 Name a category or your own product ideas. Claude works in three passes:
 
 1. **Wide.** It reads about 250 products on Amazon's New Releases and Best Sellers and picks ten product ideas.
-2. **Screen.** For each idea it reads page one of Amazon and runs the five checks Amazon sellers use (demand, price, room on page one, new sellers winning, sales spread across sellers) for a verdict. Claude picks the numbers for the kind of product: furniture is judged differently from vitamins. You can set your own in the chat: "price between 30 and 80, at least 5,000 buyers a month".
+2. **Screen.** For each idea it reads page one of Amazon and runs the five checks Amazon sellers use (demand, price, room on page one, new sellers winning, sales spread across sellers) for a verdict. Before it starts, Claude asks which numbers to judge by, with a recommended set for the kind of product (furniture is judged differently from vitamins), a stricter one, a looser one, or your own. You can also set them in your message: "price between 30 and 80, at least 5,000 buyers a month".
 3. **Deep.** The three best ideas are checked again in one call each: a second search, page two, the brands and sellers behind the top 10, and what their buyers complain about.
 
 You get a ranked table with a sell, maybe or skip verdict for all ten ideas, a best pick with the ten listings to beat and the cost to aim for, and two runners-up.

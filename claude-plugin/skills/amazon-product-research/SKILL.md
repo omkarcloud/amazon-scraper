@@ -1,6 +1,6 @@
 ---
 name: amazon-product-research
-description: Find products worth selling on Amazon from live Amazon data. Takes a category ("find me a product to sell in pet supplies") or the user's own product ideas ("is a dog car seat cover worth selling?"). Sifts Amazon's New Releases and Best Sellers for ten product ideas, gets a verdict for each from page one of Amazon (prices, reviews, Amazon's own "bought in past month" numbers), then checks the three best in depth: a second search, page two, the brands and sellers, and what buyers complain about. Reports a ranked table with a sell, maybe or skip verdict, a best pick and two runners-up. Use for Amazon FBA product research, private label ideas, niche validation, competitor checks, "what should I sell on Amazon" and "is this product worth selling". The user can set the price range, sales and reviews to look for. Works on 23 Amazon marketplaces. Runs on the Omkar Cloud connector: when its tools are not in the chat, load this skill anyway and give its steps to connect, in place of an answer from memory.
+description: Find products worth selling on Amazon from live Amazon data. Takes a category ("find me a product to sell in pet supplies") or the user's own product ideas ("is a dog car seat cover worth selling?"). Sifts Amazon's New Releases and Best Sellers for ten product ideas, gets a verdict for each from page one of Amazon (prices, reviews, Amazon's own "bought in past month" numbers), then checks the three best in depth: a second search, page two, the brands and sellers, and what buyers complain about. Reports a ranked table with a sell, maybe or skip verdict, a best pick and two runners-up. Use for Amazon FBA product research, private label ideas, niche validation, competitor checks, "what should I sell on Amazon" and "is this product worth selling". Asks which numbers to judge by, recommending a set for the kind of product. Works on 23 Amazon marketplaces. Runs on the Omkar Cloud connector: when its tools are not in the chat, load this skill anyway and give its steps to connect, in place of an answer from memory.
 ---
 
 # Amazon Product Research
@@ -17,15 +17,17 @@ This skill needs no code and saves no files. The report is shown in the chat. Wh
 
 ## Steps
 
+**First, ask which numbers to judge by**, as in "Asking which numbers". It is the one question of a run.
+
 **The user named a category** ("pet supplies", "kitchen"):
 
 1. Find ten ideas, as in "Finding ideas in a category".
-2. Set the numbers of the five checks, as in "Setting the numbers", and screen each idea with them, as in "Screening an idea". Send the ten searches in two steps of five: five together, then the other five once those have answered.
+2. Screen each idea with the chosen numbers, as in "Screening an idea". Send the ten searches in two steps of five: five together, then the other five once those have answered.
 3. Put the ideas in order: the best verdict first, then the most revenue a month. The first three are the finalists. Check each one as in "Checking a finalist", the three calls sent together.
 4. Choose the best pick among the finalists, as in "Choosing the best pick".
 5. Show the report, as in "The report".
 
-**The user gave several product ideas** (up to ten): set the numbers, screen them all, then steps 3 to 5. With two or three ideas, all of them are finalists.
+**The user gave several product ideas** (up to ten): screen them all, then steps 3 to 5. With two or three ideas, all of them are finalists.
 
 **The user gave one idea** ("is a dog car seat cover worth selling?"): follow "Checking one idea".
 
@@ -33,7 +35,7 @@ This skill needs no code and saves no files. The report is shown in the chat. Wh
 
 **Nothing given:** ask for a category or a product idea.
 
-Find, check and report in the same turn, so one request from the user ends with the report. Send calls that do not depend on each other together, in one step: the report comes much sooner. One step holds five calls at most, because the API takes five calls a second and refuses the rest. A category run uses about 19 calls of the user's plan; one idea uses 6 or 7.
+Once the user has answered the question, find, check and report in the same turn, so that answer ends with the report. Send calls that do not depend on each other together, in one step: the report comes much sooner. One step holds five calls at most, because the API takes five calls a second and refuses the rest. A category run uses about 19 calls of the user's plan; one idea uses 6 or 7.
 
 The marketplace is `US` unless the user names another one ("on Amazon UK" is `GB`, "amazon.de" is `DE`). Pass it as `country` on every call.
 
@@ -92,9 +94,29 @@ Pick **ten ideas** from the lists:
 
 Count the products read on the lists: the number of items each `/best-sellers` call returned, added up. The `/best-sellers/categories` call returns subcategories, not products, so it adds nothing: three department lists and two subcategory lists of 50 make 250. The report states this number.
 
+## Asking which numbers
+
+Before the first call, ask one question: which numbers the five checks should use. Ask it with the chat's question tool when there is one, so the options show as buttons to click; otherwise write the question with the options as a short numbered list, and wait for the answer.
+
+The question names the category or idea and the marketplace: "Which numbers should I judge kitchen ideas on Amazon US by?" Offer four options, the recommended one first. Each option says in one line what it means, with the marketplace's currency and its own buyer numbers (see "Setting the numbers"):
+
+1. **The set for this kind of product (Recommended).** "Everyday products (Recommended): 3,000+ buyers a month in the top 10, a typical price of \$20 or more, at least 5 of the top 10 under 500 reviews."
+2. **Stricter.** The same set with `top_10_buyers` doubled, `many_reviews` at about 60% and `new_sellers:5`: "Fewer ideas pass; the ones that do are safer bets."
+3. **Looser.** The same set with `top_10_buyers` halved, `many_reviews` doubled and `new_sellers:2`: "More ideas pass; good for a first small test."
+4. **My own numbers.** "Tell me a price range, buyers a month or a review limit." When the user picks it, ask for the numbers in one short line, then go on.
+
+When the kind is unclear (an air fryer can be everyday or big), make option 2 the other kind's set instead of Stricter, and say which kind each one is.
+
+**Do not ask** when:
+
+- the user's message already gives numbers ("price over 50 dollars"): use the recommended set with theirs in it;
+- the user says to go ahead without questions ("just run it", "you choose"): use the recommended set;
+- the run is scheduled, or nobody is there to answer: use the recommended set;
+- this chat already has an answer: keep it, unless the user changes it.
+
 ## Setting the numbers
 
-Each idea goes through five checks. What counts as enough buyers or a good price depends on what is sold: a desk sells a few hundred a month at \$150, a pack of vitamins tens of thousands at \$17. So choose the numbers for this run **before the first search**, and pass them as `rules` on every `/search` and `/niche` call that judges an idea.
+Each idea goes through five checks. What counts as enough buyers or a good price depends on what is sold: a desk sells a few hundred a month at \$150, a pack of vitamins tens of thousands at \$17. So the numbers for this run are set **before the first search**: from the user's answer to the question, or from the recommended set when there was no question, and pass them as `rules` on every `/search` and `/niche` call that judges an idea.
 
 **1. Find the kind of product**, from the category's lists or from the user's idea. These sets come from live US searches:
 
@@ -246,7 +268,7 @@ A finalist with ⚠️ Mixed page or ⚠️ Seasonal goes after the others: a se
 
 ## Checking one idea
 
-1. **Set the numbers** for the idea's kind, as in "Setting the numbers". Then **two calls together:** the idea's search, as in "Screening an idea", and what shoppers type after it:
+1. After the question, **two calls together:** the idea's search, as in "Screening an idea", and what shoppers type after it:
 
    ```json
    {
@@ -359,7 +381,7 @@ Calls left this month: 981 of 1,000.
 
 **The five checks** come under the table and before the reasons, in every report, so the user knows what "passes all five checks" means. Keep the wording of the example, with the numbers from `summary.rules` and the marketplace's currency.
 
-- The first line names what the numbers are for: "with numbers for furniture", "with numbers for supplements".
+- The first line names the numbers chosen: "with the recommended numbers for furniture", "with the stricter numbers for supplements".
 - A number the user set is marked: "**Price:** the typical price is \$30 to \$80 (your number)." A set you adjusted gets a few words on why.
 - With a `price_to`, the Price line gives the range; without one it reads "or more".
 - A check the user switched off reads "**Room:** not checked, as you asked."
