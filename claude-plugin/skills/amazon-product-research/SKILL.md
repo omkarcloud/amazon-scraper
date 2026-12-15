@@ -20,7 +20,7 @@ This skill needs no code and saves no files. The report is shown in the chat. Wh
 **The user named a category** ("pet supplies", "kitchen"):
 
 1. Find ten ideas, as in "Finding ideas in a category".
-2. Screen each idea, as in "Screening an idea". Send the ten searches together, in one step.
+2. Screen each idea, as in "Screening an idea". Send the ten searches in two steps of five: five together, then the other five once those have answered.
 3. Put the ideas in order: the best verdict first, then the most revenue a month. The first three are the finalists. Check each one as in "Checking a finalist", the three calls sent together.
 4. Choose the best pick among the finalists, as in "Choosing the best pick".
 5. Show the report, as in "The report".
@@ -31,7 +31,7 @@ This skill needs no code and saves no files. The report is shown in the chat. Wh
 
 **Nothing given:** ask for a category or a product idea.
 
-Find, check and report in the same turn, so one request from the user ends with the report. Send calls that do not depend on each other together, in one step: the report comes much sooner. A category run uses about 19 calls of the user's plan; one idea uses 6 or 7.
+Find, check and report in the same turn, so one request from the user ends with the report. Send calls that do not depend on each other together, in one step: the report comes much sooner. One step holds five calls at most, because the API takes five calls a second and refuses the rest. A category run uses about 19 calls of the user's plan; one idea uses 6 or 7.
 
 The marketplace is `US` unless the user names another one ("on Amazon UK" is `GB`, "amazon.de" is `DE`). Pass it as `country` on every call.
 
@@ -315,6 +315,7 @@ Calls left this month: 981 of 1,000.
 - **No Omkar Cloud tools in this chat.** Answer with the steps to connect and the offer to run the research right after; keep verdicts and numbers for when Amazon's data is there, since anything said without it is a guess. The user connects Omkar Cloud once: Plugins (in Claude's sidebar) → Amazon Price Tracker by Omkar Cloud → Connect, and sign in with their Omkar Cloud account (new users can sign up there). There is no API key to paste. When the plugin is connected but the tools are still missing, the user clicks **+** in the chat, opens Plugins, then Connectors, and turns omkar-cloud on. A free account at https://www.omkar.cloud/tools/amazon-scraper?utm_source=claude-skill&utm_campaign=amazon-product-research includes 1,000 calls a month, enough for about 50 research runs.
 - **A list comes back empty.** The path is wrong for this marketplace: read the paths with `/best-sellers/categories` and call again. When New Releases stays empty, pick the ideas from Best Sellers alone.
 - **A search answer has no `summary`**, or `/niche` is refused as an unknown endpoint. Send the call once more. If it is still so, tell the user that the Amazon data service did not answer in full, and show what was read.
+- **"Rate limit reached".** The call was refused and not charged. Send the refused calls again, five at most together, and go on without mentioning it in the report.
 - **A `summary` has a `note`.** Say what it says for that idea (too few listings to judge; or no "bought" line on this marketplace, where the verdict rests on price and room), and go on with the others.
 - **A `/niche` block has an `error`.** Leave its line out of the report and say which part could not be read.
 - **The user wants it fast, or has under 25 calls left:** read the department's New Releases and Best Sellers (page 1 of each), screen five ideas, and check one finalist: 8 calls. Say that this was the short run.
