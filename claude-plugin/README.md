@@ -2,35 +2,24 @@
 
 Two Amazon jobs in Claude, on live Amazon data:
 
-- **Price tracking.** Claude finds the best-selling Amazon products for any keyword, checks their prices every morning, and tells you what changed.
-- **Product research.** Claude finds products worth selling, scored from Amazon's own "bought in past month" numbers.
-
-## Price tracking
-
-```
-# Amazon price report: 12 December 2026
-
-10 products checked. Since 11 December: 🟢 3 went down · 🔴 2 went up · ⚪ 5 stayed the same
-
-Biggest drop: roborock Q10 S5+ is $60.00 cheaper, now $219.99, its lowest price so far.
-```
-
-Every report shows each product's old price, new price and change, its lowest price so far, and what else moved: back in stock, low stock, a new seller, a deal, or a target price reached.
+- **Product research.** Claude finds products worth selling on Amazon, scored from Amazon's own "bought in past month" numbers. [Watch the video](https://www.youtube.com/watch?v=dV1s5_iOdIs) (7 min).
+- **Price tracking.** Claude finds the best-selling Amazon products for any keyword, checks their prices every morning, and tells you what changed. [Watch the video](https://www.youtube.com/watch?v=QFvV2sbtgIw) (5 min).
 
 ## Product research
 
 ```
-# Amazon product research: Kitchen & Dining (US), 12 December 2026
-
-Best pick: titanium cutting board 🟢 Worth testing
-The top 10 listings have 44,000+ buyers a month and make at least $2,209,000 a month.
-Five sellers with under 100 reviews already sell 300+ a month, and the idea holds on a second search.
-
-Runners-up: rolling knife sharpener 🟢 and sourdough starter kit 🟡.
-
-What I went through: 250 products on Amazon's lists → 10 ideas → 480 listings on page one
-→ 3 finalists checked again on a second search and page two.
+Find me a product to sell on Amazon in kitchen.
 ```
+
+The report from the video (16 December 2026, 5 of the 10 ideas):
+
+| Idea | Verdict | Buyers a month | Revenue a month | Typical price | New sellers winning |
+|---|---|---|---|---|---|
+| Rolling knife sharpener | 🟢 Worth testing | 50,300+ | $3,656,000+ | $54.99 | 8 |
+| Titanium cutting board | 🟢 Worth testing | 63,400+ | $3,015,000+ | $57.99 | 7 |
+| Sourdough starter kit | 🟢 Worth testing | 36,100+ | $1,567,000+ | $38.98 | 6 |
+| Cordless heated lunch box | 🟡 Maybe | 17,500+ | $1,277,000+ | $63.97 | 11 |
+| Electric salt and pepper grinder | 🔴 Skip | 124,600+ | $4,079,000+ | $30.99 | 2 |
 
 Name a category or your own product ideas. Claude works in three passes:
 
@@ -40,50 +29,70 @@ Name a category or your own product ideas. Claude works in three passes:
 
 You get a ranked table with a sell, maybe or skip verdict for all ten ideas, a best pick with the ten listings to beat and the cost to aim for, and two runners-up.
 
-## Install
-
-1. Create a free account at [omkar.cloud](https://www.omkar.cloud/tools/amazon-scraper?utm_source=github&utm_medium=claude-plugin&utm_campaign=amazon-price-tracker). No credit card.
-2. In Claude, open **Plugins → Add → Add marketplace**, type `omkarcloud/amazon-scraper`, and add the plugin.
-3. On the plugin's page, click **Connect** and sign in with your Omkar Cloud account.
-
-In Claude Code:
+## Price tracking
 
 ```
-/plugin install amazon-scraper --marketplace omkarcloud/amazon-scraper
+Find the 10 best-selling robot vacuums on Amazon and track their prices.
+```
+
+The report from the video (11 December 2026, 3 of the 10 products):
+
+| Product | Was | Now | Change | Lowest so far |
+|---|---|---|---|---|
+| Shark AV2501S AI Ultra | $399.99 | $422.53 | 🔴 +$22.54 (+6%) | $399.99 on 10 Dec |
+| Tikom G8000 Max | $108.20 | $129.99 | 🔴 +$21.79 (+20%) | $108.20 on 9 Dec |
+| iRobot Roomba 105 | $237.48 | $237.48 | ⚪ Same | $237.48 on 9 Dec |
+
+Every report shows each product's old price, new price and change, its lowest price so far, and what else moved: back in stock, low stock, a new seller, a deal, or a target price reached. Say "Run this every morning at 8." to get it daily.
+
+## Install
+
+**In the Claude app** (web or desktop):
+
+1. Open **Plugins** in the sidebar, then click **Add → Add marketplace**.
+2. Type `omkarcloud/amazon-scraper`, pick it, then click **Sync**.
+3. Open **Amazon Price Tracker by Omkar Cloud** (it holds both skills), add it, and click **Connect**. Sign up to [Omkar Cloud](https://www.omkar.cloud/tools/amazon-scraper?utm_source=github&utm_medium=claude-plugin&utm_campaign=amazon-scraper) with Google, then click **Allow**. Free: 1,000 calls every month, no credit card.
+
+**In Claude Code:**
+
+```bash
+claude plugin marketplace add omkarcloud/amazon-scraper
+claude plugin install amazon-scraper@omkarcloud
+claude mcp login plugin:amazon-scraper:omkar-cloud
 ```
 
 ## Use it
 
 Say to Claude:
 
-- `Find the 10 best-selling robot vacuums on Amazon and track their prices.`
-- `Track these Amazon products:` and paste your links.
-- `Tell me when the Roomba goes under 220 dollars.`
-- `Run this every morning at 8.`
 - `Find me a product to sell on Amazon in pet supplies.`
 - `Is a dog car seat cover worth selling on Amazon?`
 - `Find me a product to sell on Amazon in furniture, price over 150 dollars, at least 500 buyers a month.`
 - `Compare these ideas: posture corrector, pickleball paddles, cat water fountain.`
+- `Find the 10 best-selling robot vacuums on Amazon and track their prices.`
+- `Track these Amazon products:` and paste your links.
+- `Tell me when the Roomba goes under 220 dollars.`
+- `Run this every morning at 8.`
 
 Works with all 23 Amazon marketplaces (amazon.com, amazon.co.uk, amazon.de, amazon.in, ...).
 
 ## Pricing
 
-Each product checked uses one call, so a daily check of 10 products takes about 300 calls a month. One product research run takes about 19 calls.
+One product research run takes about 20 calls. Each product price-checked uses one call, so a daily check of 10 products takes about 300 calls a month.
 
-| Plan | Calls a month | Products checked every day | Research runs a month |
+| Plan | Calls a month | Research runs a month | Products checked every day |
 |---|---|---|---|
-| Free | 1,000 | about 30 | about 50 |
-| $16 a month | 20,000 | about 650 | about 1,000 |
+| Free | 1,000 | about 50 | about 30 |
+| $16 a month | 20,000 | about 1,000 | about 650 |
 
-[See all plans](https://www.omkar.cloud/tools/amazon-scraper/pricing?utm_source=github&utm_medium=claude-plugin&utm_campaign=amazon-price-tracker)
+[See all plans](https://www.omkar.cloud/tools/amazon-scraper/pricing?utm_source=github&utm_medium=claude-plugin&utm_campaign=amazon-scraper)
 
 ## What's inside
 
 | File | What it does |
 |---|---|
-| `skills/amazon-price-tracker/SKILL.md` | Price tracking: the steps and the report layout Claude follows |
 | `skills/amazon-product-research/SKILL.md` | Product research: the three passes, the checks, the verdicts and the report layout |
+| `skills/amazon-price-tracker/SKILL.md` | Price tracking: the steps and the report layout Claude follows |
 | `.mcp.json` | Connects Claude to the Omkar Cloud Amazon data |
 
 Questions: [contact us](https://www.omkar.cloud/contact-us).
