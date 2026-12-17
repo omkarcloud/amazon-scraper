@@ -1,22 +1,21 @@
 # 🛒 Amazon Scraper
 
-**Ask Claude what to sell on Amazon, and get the answer from live Amazon data.** Amazon Scraper gives you two free Claude skills, Amazon product research and Amazon price tracking, plus a free, open-source Amazon scraper you can run yourself for unlimited data.
-
-👉 Here for the scraper code? [Jump to the open-source scraper](#-unlimited-free-amazon-data--get-it-in-60-seconds).
+- 🏆 Claude found a cutting board with 21 reviews that sold 9,000+ last month. [Watch how (7 min)](https://www.youtube.com/watch?v=dV1s5_iOdIs)
+- 📉 Claude checks your Amazon prices every morning. [Watch (5 min)](https://www.youtube.com/watch?v=QFvV2sbtgIw)
+- ⚡ Free Claude skills. [Install in 1 minute](#-install-the-claude-skills-free-1-minute).
+- 🔓 Plus a free, open-source Amazon scraper. [Jump to the code](#-unlimited-free-amazon-data--get-it-in-60-seconds).
 
 ## 🏆 Find Winning Products to Sell on Amazon with Claude
 
 [![How to Find Winning Products to Sell on Amazon with Claude AI (video)](https://raw.githubusercontent.com/omkarcloud/amazon-scraper/master/amazon-product-research-video.jpg)](https://www.youtube.com/watch?v=dV1s5_iOdIs)
 
-▶️ **[Watch: How to Find Winning Products to Sell on Amazon with Claude AI](https://www.youtube.com/watch?v=dV1s5_iOdIs)** (7 min). In it, Claude finds a titanium cutting board set with 21 reviews that sold 9,000+ last month.
-
-You ask Claude:
+Ask Claude:
 
 ```
 Find me a product to sell on Amazon in kitchen.
 ```
 
-About two minutes later, Claude has read 250 products on Amazon's Best Sellers and New Releases, picked ten product ideas and checked page one of Amazon for each one. This is the report from the video:
+About two minutes later, you get 10 ideas scored from Amazon's real sales. From the video (5 of the 10):
 
 | Idea | Verdict | Buyers a month | Revenue a month | Typical price | New sellers winning |
 |---|---|---|---|---|---|
@@ -26,30 +25,22 @@ About two minutes later, Claude has read 250 products on Amazon's Best Sellers a
 | Cordless heated lunch box | 🟡 Maybe | 17,500+ | $1,277,000+ | $63.97 | 11 |
 | Electric salt and pepper grinder | 🔴 Skip | 124,600+ | $4,079,000+ | $30.99 | 2 |
 
-*5 of the 10 ideas. "New sellers winning" counts listings with under 100 reviews that already sell 300+ a month.*
+*"New sellers winning" = listings with under 100 reviews that sell 300+ a month.*
 
-The pepper grinder makes the most money of these five, and it is still a skip: only 3 of its top 10 listings have under 500 reviews, and only 2 new sellers are winning.
-
-How Claude judges each idea:
-
-- ✅ **The five checks top Amazon sellers use:** enough buyers, a price of $20 or more, room on page one, new sellers already winning, and sales spread across many sellers.
-- 🎚️ **Numbers that fit your product:** Claude asks which numbers to judge by and recommends a set for the kind of product (furniture is judged differently from vitamins). Or set your own: "price between 30 and 80, at least 5,000 buyers a month".
-- 🔬 **A deep check of the three best ideas:** a second search and page two, the brands and sellers behind the top 10, what their buyers complain about, and the cost per unit to aim for.
-- 🌍 **23 Amazon marketplaces:** amazon.com, amazon.co.uk, amazon.de, amazon.in, amazon.co.jp and more.
-
-Every number comes from Amazon's own "bought in past month" counts on live Amazon pages.
+- ✅ **5 seller checks:** enough buyers, a price of $20 or more, room on page one, new sellers winning, sales spread across sellers.
+- 🎚️ **Numbers that fit your product:** Claude suggests them, or you set your own ("price between 30 and 80").
+- 🔬 **A deep check of the best 3:** the listings to beat, what their buyers complain about, the unit cost to aim for.
+- 🌍 **23 Amazon marketplaces.** Sales numbers are Amazon's own "bought in past month" counts.
 
 ## ⚡ Install the Claude Skills (Free, 1 Minute)
 
-One plugin gives you both skills: product research and price tracking.
+**Claude app:**
 
-**In the Claude app** (web or desktop):
+1. Open **Plugins → Add → Add marketplace**, type `omkarcloud/amazon-scraper`, pick it, and click **Sync**.
+2. Open **Amazon Price Tracker by Omkar Cloud** (it holds both skills), add it, and click **Connect**.
+3. Sign up with Google and click **Allow**. Free: 1,000 calls a month, no credit card.
 
-1. Open **Plugins** in the sidebar, then click **Add → Add marketplace**.
-2. Type `omkarcloud/amazon-scraper`, pick it, then click **Sync**.
-3. Open **Amazon Price Tracker by Omkar Cloud** (it holds both skills), add it, and click **Connect**. Sign up to Omkar Cloud with Google, then click **Allow**. Free: 1,000 calls every month, no credit card.
-
-**In Claude Code:**
+**Claude Code:**
 
 ```bash
 claude plugin marketplace add omkarcloud/amazon-scraper
@@ -67,19 +58,7 @@ Find me a product to sell on Amazon in pet supplies.
 Is a dog car seat cover worth selling on Amazon?
 ```
 
-```
-Find me a product to sell on Amazon in furniture, price over 150 dollars, at least 500 buyers a month.
-```
-
-```
-Compare these ideas: posture corrector, pickleball paddles, cat water fountain.
-```
-
-Add "in India", "in the UK" or "in Germany" to search another Amazon marketplace.
-
-**What it costs:** a research report uses about 20 calls, and a price check uses 1 call per product. The free plan (1,000 calls a month) covers about 50 research reports, or 30 products checked every day. $16 a month (20,000 calls) covers about 1,000 reports. [See all plans](https://www.omkar.cloud/tools/amazon-scraper/pricing?utm_source=github&utm_medium=readme&utm_campaign=amazon-scraper&utm_content=claude-skills-pricing)
-
-**Why not just ask Claude?** Claude can't read Amazon's pages by itself. The plugin gives it live Amazon data through Omkar Cloud's Amazon Scraper, so every number in the report is real.
+**Cost:** a report uses about 20 calls, a price check 1 call per product. The free plan covers about 50 reports, or 30 products checked every day. [See plans](https://www.omkar.cloud/tools/amazon-scraper/pricing?utm_source=github&utm_medium=readme&utm_campaign=amazon-scraper&utm_content=claude-skills-pricing)
 
 ⭐ Did Claude find you a good product? [Star this repo](https://github.com/omkarcloud/amazon-scraper) so other sellers find it too.
 
@@ -87,37 +66,29 @@ Add "in India", "in the UK" or "in Germany" to search another Amazon marketplace
 
 [![Claude Checks My Amazon Prices Every Morning (video)](https://raw.githubusercontent.com/omkarcloud/amazon-scraper/master/amazon-price-tracker-video.jpg)](https://www.youtube.com/watch?v=QFvV2sbtgIw)
 
-▶️ **[Watch: Claude Checks My Amazon Prices Every Morning (Free Price Tracker)](https://www.youtube.com/watch?v=QFvV2sbtgIw)** (5 min)
-
-Same plugin, nothing more to install. Ask Claude:
+Same plugin. Ask Claude:
 
 ```
 Find the 10 best-selling robot vacuums on Amazon and track their prices.
 ```
 
-Then:
-
 ```
 Run this every morning at 8.
 ```
 
-Every morning Claude checks the prices and tells you what went down, what went up and what stayed the same. This is the report from the video:
+Every morning you see what went down, what went up and what stayed the same. From the video (3 of the 10):
 
-| Product | Was | Now | Change | Lowest so far |
-|---|---|---|---|---|
-| Shark AV2501S AI Ultra | $399.99 | $422.53 | 🔴 +$22.54 (+6%) | $399.99 on 10 Dec |
-| Tikom G8000 Max | $108.20 | $129.99 | 🔴 +$21.79 (+20%) | $108.20 on 9 Dec |
-| iRobot Roomba 105 | $237.48 | $237.48 | ⚪ Same | $237.48 on 9 Dec |
+| Product | Was | Now | Change |
+|---|---|---|---|
+| Shark AV2501S AI Ultra | $399.99 | $422.53 | 🔴 +$22.54 (+6%) |
+| Tikom G8000 Max | $108.20 | $129.99 | 🔴 +$21.79 (+20%) |
+| iRobot Roomba 105 | $237.48 | $237.48 | ⚪ Same |
 
-*3 of the 10 products, 11 December 2026.*
-
-It also tells you when a product comes back in stock or runs low, when another seller wins the Buy Box, when a deal starts, and when a price reaches your target:
+It also tells you about stock, Buy Box and deal changes, and when a price hits your target:
 
 ```
 Tell me when the Roomba goes under 220 dollars.
 ```
-
-To watch your own products or your competitors', paste their Amazon links instead of a keyword.
 
 ## 🚀 Unlimited Free Amazon Data — Get It in 60 Seconds
 
