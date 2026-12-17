@@ -54,17 +54,38 @@ Tell me when the Roomba goes under 220 dollars.
 
 ## ⚡ Install Both Skills (Free, 1 Minute)
 
-**Claude app:** open **Plugins → Add → Add marketplace**, type `omkarcloud/amazon-scraper` and click **Sync**. Then add **Amazon Price Tracker by Omkar Cloud** (it holds both skills) and click **Connect**.
+Both skills come in one plugin. Install it on the Claude website or in Claude Code. You get 1,000 free calls a month, no credit card needed.
 
-**Claude Code:**
+### Option 1: Claude website
 
-```bash
-claude plugin marketplace add omkarcloud/amazon-scraper
-claude plugin install amazon-scraper@omkarcloud
-claude mcp login plugin:amazon-scraper:omkar-cloud
+1. Go to **Plugins → Add → Add marketplace**.
+2. Type `omkarcloud/amazon-scraper`, select it, and click **Sync**.
+3. Open the **Amazon Price Tracker by Omkar Cloud** plugin, add it, and click **Connect**.
+4. You will be taken to the Omkar Cloud sign-up page. Sign up with Google and click **Allow**.
+
+### Option 2: Claude Code
+
+1. Run these commands in your terminal:
+
+   ```bash
+   claude plugin marketplace add omkarcloud/amazon-scraper
+   claude plugin install amazon-scraper@omkarcloud
+   claude mcp login plugin:amazon-scraper:omkar-cloud
+   ```
+
+2. The last command opens your browser. Sign up with Google and click **Allow**.
+
+### Try it
+
+Open a new chat and ask Claude for product research or price tracking:
+
+```
+Find me a product to sell on Amazon in kitchen.
 ```
 
-Sign up with Google: 1,000 free calls a month, no credit card. Then open a new chat and ask Claude.
+```
+Find the 10 best-selling robot vacuums on Amazon and track their prices.
+```
 
 ## 🚀 Unlimited Free Amazon Data — Get It in 60 Seconds
 
