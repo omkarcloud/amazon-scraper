@@ -1,9 +1,8 @@
 # 🛒 Amazon Scraper
 
-- 🏆 Claude found a cutting board with 21 reviews that sold 9,000+ last month. [Watch how (7 min)](https://www.youtube.com/watch?v=dV1s5_iOdIs)
-- 📉 Claude checks your Amazon prices every morning. [Watch (5 min)](https://www.youtube.com/watch?v=QFvV2sbtgIw)
-- ⚡ Free Claude skills. [Install in 1 minute](#-install-the-claude-skills-free-1-minute).
-- 🔓 Plus a free, open-source Amazon scraper. [Jump to the code](#-unlimited-free-amazon-data--get-it-in-60-seconds).
+- 🏆 Ask Claude what to sell on Amazon.
+- 📉 Let Claude check your Amazon prices every morning.
+- 🆓 Plus a free, open-source Amazon scraper that gets you unlimited product details, prices, stock, reviews, sellers & more.
 
 ## 🏆 Find Winning Products to Sell on Amazon with Claude
 
@@ -15,7 +14,7 @@ Ask Claude:
 Find me a product to sell on Amazon in kitchen.
 ```
 
-About two minutes later, you get 10 ideas scored from Amazon's real sales. From the video (5 of the 10):
+About two minutes later, you get 10 ideas scored from Amazon's real sales:
 
 | Idea | Verdict | Buyers a month | Revenue a month | Typical price | New sellers winning |
 |---|---|---|---|---|---|
@@ -25,48 +24,11 @@ About two minutes later, you get 10 ideas scored from Amazon's real sales. From 
 | Cordless heated lunch box | 🟡 Maybe | 17,500+ | $1,277,000+ | $63.97 | 11 |
 | Electric salt and pepper grinder | 🔴 Skip | 124,600+ | $4,079,000+ | $30.99 | 2 |
 
-*"New sellers winning" = listings with under 100 reviews that sell 300+ a month.*
-
-- ✅ **5 seller checks:** enough buyers, a price of $20 or more, room on page one, new sellers winning, sales spread across sellers.
-- 🎚️ **Numbers that fit your product:** Claude suggests them, or you set your own ("price between 30 and 80").
-- 🔬 **A deep check of the best 3:** the listings to beat, what their buyers complain about, the unit cost to aim for.
-- 🌍 **23 Amazon marketplaces.** Sales numbers are Amazon's own "bought in past month" counts.
-
-## ⚡ Install the Claude Skills (Free, 1 Minute)
-
-**Claude app:**
-
-1. Open **Plugins → Add → Add marketplace**, type `omkarcloud/amazon-scraper`, pick it, and click **Sync**.
-2. Open **Amazon Price Tracker by Omkar Cloud** (it holds both skills), add it, and click **Connect**.
-3. Sign up with Google and click **Allow**. Free: 1,000 calls a month, no credit card.
-
-**Claude Code:**
-
-```bash
-claude plugin marketplace add omkarcloud/amazon-scraper
-claude plugin install amazon-scraper@omkarcloud
-claude mcp login plugin:amazon-scraper:omkar-cloud
-```
-
-Then open a new chat and ask:
-
-```
-Find me a product to sell on Amazon in pet supplies.
-```
-
-```
-Is a dog car seat cover worth selling on Amazon?
-```
-
-**Cost:** a report uses about 20 calls, a price check 1 call per product. The free plan covers about 50 reports, or 30 products checked every day. [See plans](https://www.omkar.cloud/tools/amazon-scraper/pricing?utm_source=github&utm_medium=readme&utm_campaign=amazon-scraper&utm_content=claude-skills-pricing)
-
-⭐ Did Claude find you a good product? [Star this repo](https://github.com/omkarcloud/amazon-scraper) so other sellers find it too.
-
 ## 📉 Track Amazon Prices Every Morning with Claude
 
 [![Claude Checks My Amazon Prices Every Morning (video)](https://raw.githubusercontent.com/omkarcloud/amazon-scraper/master/amazon-price-tracker-video.jpg)](https://www.youtube.com/watch?v=QFvV2sbtgIw)
 
-Same plugin. Ask Claude:
+Ask Claude:
 
 ```
 Find the 10 best-selling robot vacuums on Amazon and track their prices.
@@ -89,6 +51,20 @@ It also tells you about stock, Buy Box and deal changes, and when a price hits y
 ```
 Tell me when the Roomba goes under 220 dollars.
 ```
+
+## ⚡ Install Both Skills (Free, 1 Minute)
+
+**Claude app:** open **Plugins → Add → Add marketplace**, type `omkarcloud/amazon-scraper` and click **Sync**. Then add **Amazon Price Tracker by Omkar Cloud** (it holds both skills) and click **Connect**.
+
+**Claude Code:**
+
+```bash
+claude plugin marketplace add omkarcloud/amazon-scraper
+claude plugin install amazon-scraper@omkarcloud
+claude mcp login plugin:amazon-scraper:omkar-cloud
+```
+
+Sign up with Google: 1,000 free calls a month, no credit card. Then open a new chat and ask Claude.
 
 ## 🚀 Unlimited Free Amazon Data — Get It in 60 Seconds
 
