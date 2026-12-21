@@ -1,6 +1,6 @@
 ---
 name: amazon-product-research
-description: Find products worth selling on Amazon from live Amazon data. Takes a category ("find me a product to sell in pet supplies") or the user's own ideas ("is a dog car seat cover worth selling?"). Sifts Amazon's New Releases and Best Sellers for ten product ideas, judges each from page one of Amazon (prices, reviews, Amazon's own "bought in past month" numbers), then checks the three best in depth: a second search, page two, the brands and sellers, and what buyers complain about. Reports a ranked table with a sell, maybe or skip verdict, a best pick, two runners-up and the top 10 listings of every idea that passes. Use for Amazon FBA product research, private label ideas, niche validation, "what should I sell on Amazon" and "is this product worth selling". First asks which Amazon (recommending the user's own) and which numbers to judge by. 23 marketplaces. Runs on the Omkar Cloud connector: when its tools are missing, load this skill anyway and give its steps to connect.
+description: Find products worth selling on Amazon from live Amazon data. Takes a category ("find me a product to sell in pet supplies") or the user's own ideas ("is a dog car seat cover worth selling?"). Sifts Amazon's New Releases and Best Sellers for ten product ideas, judges each from page one of Amazon (prices, reviews, Amazon's own "bought in past month" numbers), then checks the three best in depth: a second search, page two, the brands and sellers, and what buyers complain about. Reports a ranked table with a sell, maybe or skip verdict, a best pick, two runners-up and the top 10 listings of every idea that passes. Use for Amazon FBA product research, private label ideas, niche validation, "what should I sell on Amazon" and "is this product worth selling". First asks which Amazon (recommending the user's own), then which numbers to judge by on it. 23 marketplaces. Runs on the Omkar Cloud connector: when its tools are missing, load this skill anyway and give its steps to connect.
 ---
 
 # Amazon Product Research
@@ -17,7 +17,7 @@ This skill needs no code and saves no files. The report is shown in the chat. Wh
 
 ## Steps
 
-**First, ask which marketplace and which numbers**, as in "Asking the marketplace and the numbers". It is the one ask of a run: at most two questions, shown together.
+**First, ask which marketplace and which numbers**, as in "Asking the marketplace and the numbers". At most two questions, one after the other: the marketplace first, then the numbers for that marketplace.
 
 **The user named a category** ("pet supplies", "kitchen"):
 
@@ -39,7 +39,7 @@ This skill needs no code and saves no files. The report is shown in the chat. Wh
 
 **Nothing given:** ask for a category or a product idea.
 
-Once the user has answered, find, check and report in the same turn, so that answer ends with the report. Send calls that do not depend on each other together, in one step: the report comes much sooner. One step holds five calls at most, because the API takes five calls a second and refuses the rest. A category run uses about 19 calls of the user's plan; one idea uses 6 or 7.
+Once the last open question is answered (the numbers, when both are asked: the marketplace answer alone starts nothing but the numbers question), find, check and report in the same turn, so that answer ends with the report. Send calls that do not depend on each other together, in one step: the report comes much sooner. One step holds five calls at most, because the API takes five calls a second and refuses the rest. A category run uses about 19 calls of the user's plan; one idea uses 6 or 7.
 
 The marketplace comes from "Choosing the marketplace". Pass it as `country` on every call.
 
@@ -100,7 +100,12 @@ Count the products read on the lists: the number of items each `/best-sellers` c
 
 ## Asking the marketplace and the numbers
 
-Before the first call, ask what is not known yet, in one go: the marketplace (see "Choosing the marketplace") and which numbers the five checks should use. Ask with the chat's question tool when there is one, both questions in the same call, so the user clicks two buttons and the run starts. When the tool takes one question at a time, or there is no tool, write both questions with their options as short numbered lists in one message, and wait for the answer. When only one of the two is open, ask only that one.
+Before the first call, ask what is not known yet, **one question at a time**:
+
+1. **The marketplace first** (see "Choosing the marketplace"), alone, and wait for the answer.
+2. **Then the numbers** (see "Choosing the numbers"), made for the marketplace the user chose: its currency, its buyer numbers and the lowest price you decided for it.
+
+Ask each with the chat's question tool when there is one, so the options show as buttons to click; otherwise write the question with its options as a short numbered list, and wait for the answer. When the marketplace is already known, ask only the numbers. When the numbers are already known, ask only the marketplace.
 
 ### Choosing the marketplace
 
@@ -119,9 +124,9 @@ Take the first of these that applies:
 
 ### Choosing the numbers
 
-The numbers question names the category or idea and the marketplace: the one already known, or the recommended one when the marketplace is asked with it. "Which numbers should I judge kitchen ideas on Amazon US by?" Offer four options, the recommended one first. Each option says in one line what it means, with that marketplace's currency and its own buyer numbers (see "Setting the numbers"). When the user then picks another marketplace, work the chosen set out again for that marketplace, from the US set, as "Setting the numbers" says (a lowest price you decide for that marketplace, in its currency; the US buyer numbers on Amazon US, half of them on any other), and say so in the report above the five checks.
+The numbers question comes after the marketplace is known, and names the category or idea and that marketplace: "Which numbers should I judge kitchen ideas on Amazon India by?" Offer four options, the recommended one first. Each option says in one line what it means, with that marketplace's currency, its own buyer numbers and the lowest price you decided for it, with a few words on why (see "Setting the numbers").
 
-1. **The set for this kind of product (Recommended).** "Everyday products (Recommended): 3,000+ buyers a month in the top 10, a typical price of \$20 or more (under that, Amazon's fees leave little), at least 5 of the top 10 under 500 reviews."
+1. **The set for this kind of product (Recommended).** On Amazon India: "Everyday products (Recommended): 1,500+ buyers a month in the top 10, a typical price of ₹800 or more (under that, Amazon India's fees leave little on kitchen items), at least 5 of the top 10 under 500 reviews." On Amazon US the same option reads 3,000+ buyers and \$20 or more.
 2. **Stricter.** The same set with `top_10_buyers` doubled, `many_reviews` at about 60% and `new_sellers:5`: "Fewer ideas pass; the ones that do are safer bets."
 3. **Looser.** The same set with `top_10_buyers` halved, `many_reviews` doubled and `new_sellers:2`: "More ideas pass; good for a first small test."
 4. **My own numbers.** "Tell me a price range, buyers a month or a review limit." When the user picks it, ask for the numbers in one short line, then go on.
@@ -139,7 +144,7 @@ When the kind is unclear (an air fryer can be everyday or big), make option 2 th
 
 ## Setting the numbers
 
-Each idea goes through five checks. What counts as enough buyers or a good price depends on what is sold: a desk sells a few hundred a month at \$150, a pack of vitamins tens of thousands at \$17. So the numbers for this run are set **before the first search**: from the user's answer to the question, or from the recommended set when there was no question, and pass them as `rules` on every `/search` and `/niche` call that judges an idea.
+Each idea goes through five checks. What counts as enough buyers or a good price depends on what is sold: a desk sells a few hundred a month at \$150, a pack of vitamins tens of thousands at \$17. So the numbers for this run are set **before the first search**: from the user's answer to the numbers question, or from the recommended set when that question was not asked, and pass them as `rules` on every `/search` and `/niche` call that judges an idea.
 
 **1. Find the kind of product**, from the category's lists or from the user's idea. These sets come from live US searches:
 
@@ -299,7 +304,7 @@ A finalist with ⚠️ Mixed page or ⚠️ Seasonal goes after the others: a se
 
 ## Checking one idea
 
-1. After the question, **two calls together:** the idea's search, as in "Screening an idea", and what shoppers type after it:
+1. After the questions (the marketplace, then the numbers), **two calls together:** the idea's search, as in "Screening an idea", and what shoppers type after it:
 
    ```json
    {
