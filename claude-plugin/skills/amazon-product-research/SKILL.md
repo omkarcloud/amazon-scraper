@@ -1,6 +1,6 @@
 ---
 name: amazon-product-research
-description: Find products worth selling on Amazon from live Amazon data. Takes a category ("find me a product to sell in pet supplies") or the user's own product ideas ("is a dog car seat cover worth selling?"). Sifts Amazon's New Releases and Best Sellers for ten product ideas, gets a verdict for each from page one of Amazon (prices, reviews, Amazon's own "bought in past month" numbers), then checks the three best in depth: a second search, page two, the brands and sellers, and what buyers complain about. Reports a ranked table with a sell, maybe or skip verdict, a best pick and two runners-up, and the top 10 listings of every idea that passes. Use for Amazon FBA product research, private label ideas, niche validation, competitor checks, "what should I sell on Amazon" and "is this product worth selling". Asks which numbers to judge by, recommending a set for the kind of product. Works on 23 Amazon marketplaces. Runs on the Omkar Cloud connector: when its tools are not in the chat, load this skill anyway and give its steps to connect, in place of an answer from memory.
+description: Find products worth selling on Amazon from live Amazon data. Takes a category ("find me a product to sell in pet supplies") or the user's own ideas ("is a dog car seat cover worth selling?"). Sifts Amazon's New Releases and Best Sellers for ten product ideas, judges each from page one of Amazon (prices, reviews, Amazon's own "bought in past month" numbers), then checks the three best in depth: a second search, page two, the brands and sellers, and what buyers complain about. Reports a ranked table with a sell, maybe or skip verdict, a best pick, two runners-up and the top 10 listings of every idea that passes. Use for Amazon FBA product research, private label ideas, niche validation, "what should I sell on Amazon" and "is this product worth selling". First asks which Amazon (recommending the user's own) and which numbers to judge by. 23 marketplaces. Runs on the Omkar Cloud connector: when its tools are missing, load this skill anyway and give its steps to connect.
 ---
 
 # Amazon Product Research
@@ -17,7 +17,7 @@ This skill needs no code and saves no files. The report is shown in the chat. Wh
 
 ## Steps
 
-**First, ask which numbers to judge by**, as in "Asking which numbers". It is the one question of a run.
+**First, ask which marketplace and which numbers**, as in "Asking the marketplace and the numbers". It is the one ask of a run: at most two questions, shown together.
 
 **The user named a category** ("pet supplies", "kitchen"):
 
@@ -35,11 +35,13 @@ This skill needs no code and saves no files. The report is shown in the chat. Wh
 
 **The user changes the numbers after a report** ("now with a price from 40"): screen the same ideas again with the new numbers, then steps 3 to 5. The lists are not read again.
 
+**The user asks for another marketplace after a report** ("on Amazon US"): run the same research again on that marketplace, from the first step, without a question. Each marketplace has its own lists, so a category's lists are read again and ten ideas picked from them; the user's own ideas are screened again as given. This chat's numbers are worked out again for it, as in "Setting the numbers": the same choice (recommended, stricter, looser), with a lowest price decided for that marketplace, and the user's own numbers kept, a price turned into its currency.
+
 **Nothing given:** ask for a category or a product idea.
 
-Once the user has answered the question, find, check and report in the same turn, so that answer ends with the report. Send calls that do not depend on each other together, in one step: the report comes much sooner. One step holds five calls at most, because the API takes five calls a second and refuses the rest. A category run uses about 19 calls of the user's plan; one idea uses 6 or 7.
+Once the user has answered, find, check and report in the same turn, so that answer ends with the report. Send calls that do not depend on each other together, in one step: the report comes much sooner. One step holds five calls at most, because the API takes five calls a second and refuses the rest. A category run uses about 19 calls of the user's plan; one idea uses 6 or 7.
 
-The marketplace is `US` unless the user names another one ("on Amazon UK" is `GB`, "amazon.de" is `DE`). Pass it as `country` on every call.
+The marketplace comes from "Choosing the marketplace". Pass it as `country` on every call.
 
 ## Finding ideas in a category
 
@@ -96,25 +98,44 @@ Pick **ten ideas** from the lists:
 
 Count the products read on the lists: the number of items each `/best-sellers` call returned, added up. The `/best-sellers/categories` call returns subcategories, not products, so it adds nothing: three department lists and two subcategory lists of 50 make 250. The report states this number.
 
-## Asking which numbers
+## Asking the marketplace and the numbers
 
-Before the first call, ask one question: which numbers the five checks should use. Ask it with the chat's question tool when there is one, so the options show as buttons to click; otherwise write the question with the options as a short numbered list, and wait for the answer.
+Before the first call, ask what is not known yet, in one go: the marketplace (see "Choosing the marketplace") and which numbers the five checks should use. Ask with the chat's question tool when there is one, both questions in the same call, so the user clicks two buttons and the run starts. When the tool takes one question at a time, or there is no tool, write both questions with their options as short numbered lists in one message, and wait for the answer. When only one of the two is open, ask only that one.
 
-The question names the category or idea and the marketplace: "Which numbers should I judge kitchen ideas on Amazon US by?" Offer four options, the recommended one first. Each option says in one line what it means, with the marketplace's currency and its own buyer numbers (see "Setting the numbers"):
+### Choosing the marketplace
 
-1. **The set for this kind of product (Recommended).** "Everyday products (Recommended): 3,000+ buyers a month in the top 10, a typical price of \$20 or more, at least 5 of the top 10 under 500 reviews."
+Take the first of these that applies:
+
+1. **The user names it** ("on Amazon UK" is `GB`, "amazon.de" is `DE`, "to sell in India" is `IN`): use it, no question.
+2. **This chat, or what you know about the user, says where they sell** ("I sell on amazon.co.uk", an earlier run in this chat): use it, no question.
+3. **Otherwise ask**, with a recommended option made for this user:
+
+   - **Recommended: the user's own country's Amazon**, when Amazon has a marketplace there (the 23 marketplaces under `country`). Tell it from what you know about the user: their location, the language they write in, a currency or a city they mention. Say why in a few words: "Amazon India (Recommended): you're in India, prices in ₹."
+   - **Amazon US**, when it is not the recommended one: "The biggest marketplace; many sellers outside the US sell here too."
+   - **One more that fits the user:** the neighbouring big one (Amazon UK for a user in Ireland, Amazon Germany for a user in Austria, Amazon UAE for a user in Oman or Qatar), or, when nothing fits better, Amazon UK (Amazon Germany for a user in the UK).
+   - **Another marketplace:** "Name it, for example amazon.co.jp."
+
+   When the user's country has no Amazon marketplace, Amazon US is the recommended one, followed by the one more that fits the user. When you know nothing about where they are, Amazon US is the recommended one, followed by Amazon UK and Amazon Germany. The question is short: "Which Amazon do you want to sell on?"
+
+### Choosing the numbers
+
+The numbers question names the category or idea and the marketplace: the one already known, or the recommended one when the marketplace is asked with it. "Which numbers should I judge kitchen ideas on Amazon US by?" Offer four options, the recommended one first. Each option says in one line what it means, with that marketplace's currency and its own buyer numbers (see "Setting the numbers"). When the user then picks another marketplace, work the chosen set out again for that marketplace, from the US set, as "Setting the numbers" says (a lowest price you decide for that marketplace, in its currency; the US buyer numbers on Amazon US, half of them on any other), and say so in the report above the five checks.
+
+1. **The set for this kind of product (Recommended).** "Everyday products (Recommended): 3,000+ buyers a month in the top 10, a typical price of \$20 or more (under that, Amazon's fees leave little), at least 5 of the top 10 under 500 reviews."
 2. **Stricter.** The same set with `top_10_buyers` doubled, `many_reviews` at about 60% and `new_sellers:5`: "Fewer ideas pass; the ones that do are safer bets."
 3. **Looser.** The same set with `top_10_buyers` halved, `many_reviews` doubled and `new_sellers:2`: "More ideas pass; good for a first small test."
 4. **My own numbers.** "Tell me a price range, buyers a month or a review limit." When the user picks it, ask for the numbers in one short line, then go on.
 
 When the kind is unclear (an air fryer can be everyday or big), make option 2 the other kind's set instead of Stricter, and say which kind each one is.
 
-**Do not ask** when:
+**Do not ask** a question when:
 
-- the user's message already gives numbers ("price over 50 dollars"): use the recommended set with theirs in it;
-- the user says to go ahead without questions ("just run it", "you choose"): use the recommended set;
-- the run is scheduled, or nobody is there to answer: use the recommended set;
-- this chat already has an answer: keep it, unless the user changes it.
+- the user's message already gives its answer: numbers ("price over 50 dollars") go into the recommended set, a marketplace is used as named;
+- the user says to go ahead without questions ("just run it", "you choose"): use the marketplace already known, or else the recommended one, and the recommended set;
+- the run is scheduled, or nobody is there to answer: the same;
+- this chat already has an answer: keep it, unless the user changes it. Numbers kept for another marketplace are worked out again for it.
+
+**The report** names the marketplace in its title, as in the example. Above its "Calls left" line it offers the same run on one other marketplace that fits the user: "These numbers are for Amazon India. Say 'on Amazon US' and I'll run the same research there."
 
 ## Setting the numbers
 
@@ -131,9 +152,17 @@ Each idea goes through five checks. What counts as enough buyers or a good price
 | **Big or expensive:** furniture, appliances, fitness machines, most things over \$100 | `top_10_buyers:1000,price_from:60,many_reviews:500,selling:100,few_reviews:100` |
 | **For work and trade:** shop, warehouse, restaurant and salon equipment | `top_10_buyers:1000,price_from:30,many_reviews:500,selling:50,few_reviews:100,new_sellers:2` |
 
-A product that sells fewer units gathers reviews more slowly, so its review limit is not higher than the everyday one. Adjust a set when the product clearly calls for it (a sticker pack sells at \$8, a sauna at \$2,500), and say so in the report. On a marketplace other than the US, halve `top_10_buyers` and `selling` (`selling` stays at 50 or more, because Amazon shows nothing under 50) and write the price in that marketplace's currency.
+A product that sells fewer units gathers reviews more slowly, so its review limit is not higher than the everyday one. Adjust a set when the product clearly calls for it (a sticker pack sells at \$8, a sauna at \$2,500), and say so in the report. On a marketplace other than the US, halve `top_10_buyers` and `selling` (`selling` stays at 50 or more, because Amazon shows nothing under 50).
 
-**2. Put the user's own numbers in.** They always win over the set, and a check the user did not mention keeps the set's number.
+**The lowest price is yours to decide.** The `price_from` in a set is a starting point for Amazon US, not a rule. For each run, decide the lowest typical price yourself: the price under which a small seller keeps too little after Amazon's fees, shipping to Amazon and the product's cost, on this marketplace and for this kind of product. Weigh:
+
+- the marketplace: its fees and what its shoppers pay (prices on Amazon India or Amazon Mexico sit well below Amazon US for the same thing, and the price is written in its currency: `price_from:800` on Amazon India, never the dollar number);
+- the kind of product: small and light things can sell lower; big, heavy or fragile ones need more to pay for shipping and storage;
+- the category: what this kind of product usually sells for on that marketplace.
+
+Write it as a round figure, decide it before the first search, and keep it for the whole run. Never move it after seeing an answer to make an idea pass or fail. The user's own price always wins. In the question's options and in the five checks, give the price with a few words on why: "a typical price of ₹800 or more (under that, Amazon India's fees leave little on kitchen items)".
+
+**2. Put the user's own numbers in.** They always win over the set, and a check the user did not mention keeps the set's number. A price goes in the marketplace's currency: one the user gave in another currency ("over 50 dollars" on Amazon India, or a dollar price kept from a run on Amazon US) is turned into it as a round figure, and the report says so.
 
 | The user says | `rules` |
 |---|---|
@@ -147,7 +176,7 @@ A product that sells fewer units gathers reviews more slowly, so its review limi
 | "no seller with more than 30% of sales" | `top_revenue_share:0.3` |
 | "ignore the reviews" | `top_10_under_many_reviews:0` |
 
-**There is no highest price.** Send `price_to` only when the user gives one. A highest price alone keeps the set's lowest one, because under it Amazon's fees leave little: "under \$40" judges \$20 to \$40. When the highest is at or under the set's lowest ("under \$15"), the API drops the lowest by itself. Send a lower `price_from` only when the user names a lower start. Write numbers plainly, without thousands separators: `top_10_buyers:10000`.
+**There is no highest price.** Send `price_to` only when the user gives one. A highest price alone keeps the lowest price you decided, because under it Amazon's fees leave little: "under \$40" judges \$20 to \$40. When the highest is at or under that lowest price ("under \$15"), send `price_from:0` with it, so there is no lowest price: the API refuses a `price_to` that is not above `price_from`. Otherwise go under the lowest price you decided only when the user names a lower start. Write numbers plainly, without thousands separators: `top_10_buyers:10000`.
 
 **3. Keep one set for the whole run.** Every idea, every finalist and every second search is judged by the same numbers, so the ideas can be compared. Never change them after seeing an answer to make an idea pass or fail. The one exception: when the user's own list mixes kinds (a desk and a lip balm), each idea gets the set of its kind, and the report shows each set.
 
@@ -312,7 +341,7 @@ The top 10 listings have **44,000+ buyers a month** and make **at least \$2,209,
 **The five checks** every idea goes through, with numbers for everyday kitchen products:
 
 1. **Demand:** the top 10 listings have 3,000+ buyers a month.
-2. **Price:** the typical price is \$20 or more.
+2. **Price:** the typical price is \$20 or more (under that, Amazon's fees leave little on kitchen items).
 3. **Room:** 5 or more of the top 10 have under 500 reviews.
 4. **New sellers winning:** 3 or more listings with under 100 reviews sell 300+ a month.
 5. **Spread:** no listing takes more than half of the top-10 revenue.
@@ -395,6 +424,8 @@ Page one only. Say "check beeswax bread bag in depth" for the brands, a second s
 
 Next: say **"track the top 10 titanium cutting board listings every morning"** and I'll watch their prices and stock for you.
 
+These numbers are for Amazon US. Say "on Amazon UK" and I'll run the same research there.
+
 Calls left this month: 981 of 1,000.
 ```
 
@@ -407,7 +438,7 @@ Calls left this month: 981 of 1,000.
 **The five checks** come under the table and before the reasons, in every report, so the user knows what "passes all five checks" means. Keep the wording of the example, with the numbers from `summary.rules` and the marketplace's currency.
 
 - The first line names the numbers chosen: "with the recommended numbers for furniture", "with the stricter numbers for supplements".
-- A number the user set is marked: "**Price:** the typical price is \$30 to \$80 (your number)." A set you adjusted gets a few words on why.
+- A number the user set is marked: "**Price:** the typical price is \$30 to \$80 (your number)." A set you adjusted, and the lowest price you decided, get a few words on why.
 - With a `price_to`, the Price line gives the range; without one it reads "or more".
 - A check the user switched off reads "**Room:** not checked, as you asked."
 
