@@ -1,6 +1,6 @@
 ---
 name: amazon-product-research
-description: Find products worth selling on Amazon from live Amazon data. Takes a category ("find me a product to sell in pet supplies") or the user's own product ideas ("is a dog car seat cover worth selling?"). Sifts Amazon's New Releases and Best Sellers for ten product ideas, gets a verdict for each from page one of Amazon (prices, reviews, Amazon's own "bought in past month" numbers), then checks the three best in depth: a second search, page two, the brands and sellers, and what buyers complain about. Reports a ranked table with a sell, maybe or skip verdict, a best pick and two runners-up. Use for Amazon FBA product research, private label ideas, niche validation, competitor checks, "what should I sell on Amazon" and "is this product worth selling". Asks which numbers to judge by, recommending a set for the kind of product. Works on 23 Amazon marketplaces. Runs on the Omkar Cloud connector: when its tools are not in the chat, load this skill anyway and give its steps to connect, in place of an answer from memory.
+description: Find products worth selling on Amazon from live Amazon data. Takes a category ("find me a product to sell in pet supplies") or the user's own product ideas ("is a dog car seat cover worth selling?"). Sifts Amazon's New Releases and Best Sellers for ten product ideas, gets a verdict for each from page one of Amazon (prices, reviews, Amazon's own "bought in past month" numbers), then checks the three best in depth: a second search, page two, the brands and sellers, and what buyers complain about. Reports a ranked table with a sell, maybe or skip verdict, a best pick and two runners-up, and the top 10 listings of every idea that passes. Use for Amazon FBA product research, private label ideas, niche validation, competitor checks, "what should I sell on Amazon" and "is this product worth selling". Asks which numbers to judge by, recommending a set for the kind of product. Works on 23 Amazon marketplaces. Runs on the Omkar Cloud connector: when its tools are not in the chat, load this skill anyway and give its steps to connect, in place of an answer from memory.
 ---
 
 # Amazon Product Research
@@ -25,11 +25,13 @@ This skill needs no code and saves no files. The report is shown in the chat. Wh
 2. Screen each idea with the chosen numbers, as in "Screening an idea". Send the ten searches in two steps of five: five together, then the other five once those have answered.
 3. Put the ideas in order: the best verdict first, then the most revenue a month. The first three are the finalists. Check each one as in "Checking a finalist", the three calls sent together.
 4. Choose the best pick among the finalists, as in "Choosing the best pick".
-5. Show the report, as in "The report".
+5. Show the report, as in "The report". Every idea that passes all five checks (🟢) gets its own section with its top 10 listings, not only the finalists.
 
 **The user gave several product ideas** (up to ten): screen them all, then steps 3 to 5. With two or three ideas, all of them are finalists.
 
 **The user gave one idea** ("is a dog car seat cover worth selling?"): follow "Checking one idea".
+
+**The user asks to check an idea in depth** after a report ("check beeswax bread bag in depth"): check it as in "Checking a finalist", one call with this chat's numbers, and show its section as a runner-up's.
 
 **The user changes the numbers after a report** ("now with a price from 40"): screen the same ideas again with the new numbers, then steps 3 to 5. The lists are not read again.
 
@@ -280,7 +282,7 @@ A finalist with ⚠️ Mixed page or ⚠️ Seasonal goes after the others: a se
 
 2. **Screen three narrower versions**, sent together: the 3 suggestions that name a different kind of the product (a size, a use, a material, who it is for). A narrower version often has room where the plain idea is crowded.
 3. **Check the idea as a finalist.** When the idea is not 🟢 and a narrower version has a better verdict, check that version too, in the same step.
-4. **Report** with the ideas table (the idea and its three narrower versions), the idea in full, and the better narrower version as a runner-up.
+4. **Report** with the ideas table (the idea and its three narrower versions), the idea in full, the better narrower version as a runner-up, and a section for any other version that passes all five checks.
 
 ## The report
 
@@ -292,7 +294,7 @@ Show the report in the chat, in full. Use this layout every time. Product names 
 **Best pick: titanium cutting board** 🟢 Worth testing
 The top 10 listings have **44,000+ buyers a month** and make **at least \$2,209,000 a month**. Five sellers with under 100 reviews already sell 300+ a month, no brand holds more than one of the top 10 places, and the idea holds on a second search.
 
-**Runners-up:** rolling knife sharpener 🟢 and sourdough starter kit 🟡.
+**Runners-up:** rolling knife sharpener 🟢 and pot lid and spoon holder 🟢.
 
 **What I went through:** 250 products on Amazon's lists → 10 ideas → 480 listings on page one → 3 finalists checked again on a second search and page two (768 listings in all).
 
@@ -302,6 +304,8 @@ The top 10 listings have **44,000+ buyers a month** and make **at least \$2,209,
 |---|---|---|---|---|---|
 | titanium cutting board | 🟢 Worth testing | 44,000+ | \$2,209,000+ | \$57.99 | 5 |
 | rolling knife sharpener | 🟢 Worth testing | 40,850+ | \$3,060,000+ | \$49.99 | 9 |
+| pot lid and spoon holder | 🟢 Worth testing | 39,100+ | \$529,000+ | \$22.99 | 16 |
+| beeswax bread bag | 🟢 Worth testing | 25,000+ | \$487,000+ | \$26.49 | 6 |
 | sourdough starter kit | 🟡 Maybe | 39,000+ | \$1,561,000+ | \$35.64 | 6 |
 | electric salt and pepper grinder | 🔴 Skip | 116,200+ | \$3,717,000+ | \$29.99 | 2 |
 
@@ -319,6 +323,8 @@ Want other numbers? Just say so, for example: "price between 30 and 80, at least
 **Why each idea got its verdict:**
 - **titanium cutting board**: passes all five checks. ⚠️ Passing trend.
 - **rolling knife sharpener**: passes all five checks, but is weaker on the second search. ⚠️ Big brand.
+- **pot lid and spoon holder**: passes all five checks, but is weaker on the second search.
+- **beeswax bread bag**: passes all five checks.
 - **sourdough starter kit**: fails Room (2 of 10 under 500 reviews, needs 5). ⚠️ Fragile or bulky.
 - **electric salt and pepper grinder**: fails Room (3 of 10 under 500 reviews, needs 5) and New sellers winning (2, needs 3). ⚠️ Electronics.
 
@@ -354,17 +360,36 @@ At \$57.99, aim to have each unit made and shipped to Amazon for **\$19.30 or le
 
 ## 2. rolling knife sharpener 🟢 Worth testing
 
+| Listing | Price | Bought a month | Revenue a month | Reviews | Rating |
+|---|---|---|---|---|---|
+| [AIERLIAN Rolling Knife Sharpener Kit](https://www.amazon.com/dp/B0CRDK541R) | \$49.99 | 20,000+ | \$999,000+ | 2,284 | 4.4 |
+| [Tumbler Original Rolling Sharpener](https://www.amazon.com/dp/B0CGGVHBQG) | \$109.65 | 10,000+ | \$1,096,000+ | 3,325 | 4.4 |
+
 - **Numbers:** 40,850+ buyers a month, at least \$3,060,000 a month, typical price \$49.99.
-- **The listing to beat:** [The Original Tumbler Rolling Knife Sharpener](https://www.amazon.com/dp/B0CGGVHBQG), \$109.65, 10,000+ a month, 3,325 reviews.
 - **New sellers winning:** 9 on page one, 3 more on page two, 9 on the second search. [Rolling Sharpener Kit with Leather Strop](https://www.amazon.com/dp/B0HKMFWDZF) sells 1,000+ a month at \$26.99 with 13 reviews.
 - **Brands:** 9 different brands hold the top 10. Work Sharp has the most places, 2. **Amazon:** sells none of them.
 - **Second search** ("knife sharpener roller"): 41,400+ buyers a month, 🟡. The idea is weaker on this search.
 - **Your edge:** magnetic support (96 mentions, mixed): "others report it is not strong enough and the pads are poorly glued".
 - **Your numbers:** at \$49.99, made and shipped for \$16.60 or less.
 
-## 3. sourdough starter kit 🟡 Maybe
+## 3. pot lid and spoon holder 🟢 Worth testing
 
-(the same seven lines)
+(the same as section 2: the table, then the six lines)
+
+## 4. beeswax bread bag 🟢 Worth testing
+
+| Listing | Price | Bought a month | Revenue a month | Reviews | Rating |
+|---|---|---|---|---|---|
+| [2 Pack Beeswax Bread Bags for Sourdough](https://www.amazon.com/dp/B0F1CQLJS5) | \$21.89 | 10,000+ | \$218,000+ | 1,559 | 4.3 |
+| [2 Pack XL Beeswax Bread Bags, Zipper](https://www.amazon.com/dp/B0HJ9RX7RW) | \$27.99 | 100+ | \$2,000+ | 24 | 5.0 |
+| [2-Pack Bread Bags with Viewing Window](https://www.amazon.com/dp/B0H6R6C6XD) | \$19.95 | under 50 | – | 0 | new |
+
+- **Numbers:** 25,000+ buyers a month, at least \$487,000 a month, typical price \$26.49.
+- **New sellers winning:** 6 on page one. [Beeswax Bread Bags 17"×13" 2PC XL](https://www.amazon.com/dp/B0HGL6KX11) sells 2,000+ a month at \$32.90 with 48 reviews.
+- **Weak but selling:** [Lorine Beeswax Lining Bread Bags](https://www.amazon.com/dp/B0GDFK7NQT) sells 800+ a month with a 3.8 rating.
+- **Your numbers:** at \$26.49, made and shipped for \$8.80 or less.
+
+Page one only. Say "check beeswax bread bag in depth" for the brands, a second search and what buyers complain about.
 
 **Not checked here:** Amazon's exact fees for these sizes, your supplier's price, patents, and how sales move through the year. Check them before you order.
 
@@ -388,7 +413,7 @@ Calls left this month: 981 of 1,000.
 
 **Why each idea got its verdict** has one short line per idea: its `fails`, or "passes all five checks", followed by its flags.
 
-**The best pick's section** has its `summary.top_10.listings` in page order, in these six columns. Names are the brand (from the `/niche` row with the same ASIN) and a few words of the title, under 45 characters. A listing with no "bought in past month" line shows "under 50" and no revenue. A listing with no reviews shows 0 and "new". Under the table come the five lines of the deep check:
+**Every section starts with the idea's top 10 listings:** its `summary.top_10.listings` in page order, all ten, in these six columns (in the best pick's section under "Who you are up against"). Names are the brand (from the `/niche` row with the same ASIN, for a finalist) and a few words of the title, under 45 characters; with no `/niche` row, a few words of the title that tell the listings apart. A listing with no "bought in past month" line shows "under 50" and no revenue. A listing with no reviews shows 0 and "new". Under the best pick's table come the five lines of the deep check:
 
 - **New sellers winning:** the three counts (`summary.selling_with_few_reviews`, `page_two.selling_with_few_reviews`, `second_search.selling_with_few_reviews`), then up to three of those listings by name, the ones with the most buyers.
 - **Brands**, **Amazon**, **Easy to beat:** from `brands`, `sold_by_amazon` and `thin_listings`. A line with nothing to say is left out ("Easy to beat" when no listing is thin).
@@ -398,7 +423,9 @@ Calls left this month: 981 of 1,000.
 
 **Your numbers** uses `summary.target_cost`.
 
-**A runner-up's section** is the seven lines of the example, with the listing to beat being its top-10 listing with the most revenue.
+**A runner-up's section** is the table, then the six lines of the example.
+
+**Every other idea that passes all five checks** (🟢) gets a section after the runners-up, in the order of the ideas table: the table, then **Numbers**, **New sellers winning** (page one only: the count and up to three listings by name, the ones with the most buyers), **Weak but selling** when page one has one, and **Your numbers**, then the line "Page one only. Say "check <idea> in depth" for the brands, a second search and what buyers complain about." Its screening answer holds all of this: no more calls.
 
 ## When something is in the way
 
