@@ -121,7 +121,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import config
 import identity_pool
 from amazon import sites
-from scraper_errors import BadRequest, Blocked, NotFound, UpstreamError
+from scraper_errors import BadRequest, Blocked, NotFound, Unavailable, UpstreamError
 from scraper_utils import debug
 
 TIMEOUT = 45
@@ -183,6 +183,12 @@ class AmazonBadRequest(BadRequest):
 
 class AmazonNotFound(NotFound):
     """The ASIN / seller / page does not exist — never retried."""
+
+
+class AmazonBusy(AmazonUpstreamError, Unavailable):
+    """No product-page slot came free in time (shared.PRODUCT_PAGE_SLOTS):
+    nothing was fetched for it. The routes answer 503 + Retry-After."""
+    retry_after = 5
 
 
 # ---- pooled sessions ----------------------------------------------------------------------

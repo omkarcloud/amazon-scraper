@@ -15,6 +15,7 @@ US details call loaded its page twice and each reviews call five times
 for nothing.
 """
 import threading
+import time
 
 from amazon import fetch, parsers as P, refs, sites
 from amazon.shared import context, fan_out, paged_result
@@ -253,6 +254,13 @@ def _summary(data):
 
 
 def bulk(products, country=None, language=None, postal_code=None):
+    """Up to BULK_MAX products, 4 at a time, each in one of the pod's
+    product-page slots (shared.PRODUCT_PAGE_SLOTS). A product that got no
+    slot in time is a row with `error`, as any product that failed; when
+    no product got one the call answers 503 + Retry-After (AmazonBusy): no
+    page was read, and a 200 of nothing but error rows told the caller
+    neither to retry nor when."""
+    started = time.monotonic()
     site, locale = context(country, language)
     asins = list(dict.fromkeys(products))[:BULK_MAX]
 
@@ -261,7 +269,9 @@ def bulk(products, country=None, language=None, postal_code=None):
         data["asin"] = data.get("asin") or asin
         data["link"] = P.product_link(site, data["asin"])
         return _summary(fill_from_offers(data, html, _first_offers(data["asin"], country, language, postal_code)))
-    results = fan_out(one, asins, workers=4)
+    results = fan_out(one, asins, workers=4, product_pages=True, started=started)
+    if results and all(isinstance(result, fetch.AmazonBusy) for result in results):
+        raise results[0]
     rows = []
     for asin, result in zip(asins, results):
         if isinstance(result, Exception):

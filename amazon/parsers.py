@@ -37,6 +37,7 @@ from datetime import datetime
 from urllib.parse import parse_qs, unquote, urljoin, urlparse
 
 from bs4 import BeautifulSoup
+from bs4.element import ResultSet, Tag
 
 
 
@@ -99,8 +100,85 @@ _IMAGE_SIZE_RE = re.compile(r"\._[^./]+_(?=\.[a-z]+$)")
 
 # ---- generic helpers ---------------------------------------------------------------
 
+_ID_LEAD_RE = re.compile(r"^#([A-Za-z_][\w-]*)(?=$|\s|>)\s*(>?)\s*(.*)$", re.S)
+
+
+class _Page(BeautifulSoup):
+    """A parsed page whose select() / select_one() answer a selector that
+    starts with a plain `#id` from an id index built once per page.
+
+    soupsieve keeps no id index: `#productTitle` walks the whole tree, and a
+    product page is 7,000+ tags read by some 80 such selectors. That walk was
+    most of the 0.26-0.69 s of CPU each page cost in the pod (14 Dec 2026),
+    and parallel bulk calls queued on it past the caller's 60 s. Here
+    `#id rest` looks the id up, then runs `:scope rest` inside that element
+    (:scope anchors `rest` to it, as the original selector does); a group
+    (`#a .x, #b`) runs each part and returns the union in document order.
+    Anything else (a selector not led by a plain id, a sibling combinator,
+    escapes, quotes, parentheses, namespaces) goes to soupsieve
+    unchanged. Same output on all 42 fixtures (every html parser) and on 20
+    live product pages in the pod, where a page's parse CPU went from median
+    0.51 s (p90 0.61) to 0.21 s (p90 0.24) (notes/config/amazon.md). The page is never changed after parsing,
+    so the index stays true."""
+
+    _ids = None                 # class attributes: bs4's Tag.__getattr__ would read a missing one as find("_ids")
+    _order = None
+
+    def _index(self):
+        ids, order = {}, {}
+        for i, el in enumerate(self.find_all(True)):
+            order[id(el)] = i
+            value = el.attrs.get("id")
+            if isinstance(value, str) and value:
+                ids.setdefault(value, []).append(el)
+        self._ids, self._order = ids, order
+
+    def _by_id(self, selector):
+        """The matches of an id-led selector group in document order, or
+        None when the selector is not one this index can answer."""
+        if not isinstance(selector, str) or any(c in selector for c in "()\"'\\"):
+            return None
+        plan = []
+        for part in selector.split(","):
+            match = _ID_LEAD_RE.match(part.strip())
+            if not match:
+                return None
+            ident, child, rest = match.groups()
+            rest = rest.strip()
+            if (child and not rest) or rest[:1] in ("~", "+", ">"):
+                return None
+            plan.append((ident, child, rest))
+        if self._ids is None:
+            self._index()
+        out, seen = [], set()
+        for ident, child, rest in plan:
+            for el in self._ids.get(ident, ()):
+                found = Tag.select(el, (":scope > " if child else ":scope ") + rest) if rest else [el]
+                for hit in found:
+                    if id(hit) not in seen:
+                        seen.add(id(hit))
+                        out.append(hit)
+        if len(plan) > 1 or len(out) > 1:
+            out.sort(key=lambda el: self._order.get(id(el), 1 << 62))
+        return out
+
+    def select(self, selector, namespaces=None, limit=0, **kwargs):
+        if namespaces is None and not kwargs:
+            found = self._by_id(selector)
+            if found is not None:
+                return ResultSet(None, found[:limit] if limit else found)
+        return super().select(selector, namespaces, limit, **kwargs)
+
+    def select_one(self, selector, namespaces=None, **kwargs):
+        if namespaces is None and not kwargs:
+            found = self._by_id(selector)
+            if found is not None:
+                return found[0] if found else None
+        return super().select_one(selector, namespaces, **kwargs)
+
+
 def soup(html_text):
-    return BeautifulSoup(html_text or "", "lxml")
+    return _Page(html_text or "", "lxml")
 
 
 def clean(value):
@@ -384,6 +462,43 @@ def price_span_text(price):
     return offscreen or text(price)
 
 
+# The unit a per-unit price is for: "count", "100 g", and the ones that carry
+# a bracket pair of their own: "gram(s)" (amazon.ie), "grama(s)" (.com.br),
+# "g (Grams)" (.com.au).
+_UNIT_PER = r"(?:[^()]|\([^()]*\))+"
+_UNIT_PAREN_RE = re.compile(r"^\(\s*[^()]*\d[^()]*/" + _UNIT_PER + r"\)$")
+_UNIT_PRICE_RE = re.compile(r"\(\s*([^()]*?\d[^()]*?)\s*/\s*(" + _UNIT_PER + r"?)\s*\)")
+
+
+def _is_unit_price(price):
+    """True for the per-unit price a search card shows in brackets after its
+    price: "($0.39/count)", "(18,18 €/kg)", "(₹36/100 g)", "(€0.05/gram(s))".
+    It is an .a-text-price like the strike-through list price, and comes
+    before it: read as the list price, every card with a unit price answered
+    the unit price as its list price and lost its real one (22 Dec 2026: 46
+    of 48 US "coffee pods" cards, all 48 GB "dog food" cards, 38 of 40 IN
+    "tea" cards; on amazon.in a seller's 1 g weight makes it "₹39,900/100 g"
+    for a ₹399 tripod with a ₹995 M.R.P.)."""
+    holder = price.parent
+    return holder is not None and bool(_UNIT_PAREN_RE.match(text(holder) or ""))
+
+
+def _list_price(candidates, amount):
+    """The list price among a card's strike-through / .a-text-price texts:
+    the first one above the price. A card shows more prices in that style
+    that are not a list price, and none of them is above the price: the
+    monthly instalment ("$9.82 x 24 meses" on amazon.com.mx, "em até 4x de
+    R$ 34,00 sem juros" on .com.br; 22 Dec 2026: 22 of 48 MX "café" cards
+    answered the instalment as their list price) and the lowest price of
+    the last 30 days when nothing is off ("Le plus bas : 17,17 €" next to a
+    17,17 € price on amazon.fr). With no price to compare with, the first
+    one, as before."""
+    amounts = [a for a in (amount_of(c) for c in candidates) if a is not None]
+    if amount is None:
+        return amounts[0] if amounts else None
+    return next((a for a in amounts if a > amount), None)
+
+
 def _price_block(el, currency):
     """{amount, currency, list_price, unit_price, unit, text} from any
     element holding .a-price spans (search card, product page, offer)."""
@@ -391,24 +506,27 @@ def _price_block(el, currency):
         return None
     prices = [p for p in el.select(".a-price") if p.find_parent(class_="a-price") is None]
     current = None
-    strike = None
+    strikes = []
     for price in prices:
+        if _is_unit_price(price):
+            continue
         offscreen = price_span_text(price)
         if price.get("data-a-strike") == "true" or "a-text-price" in (price.get("class") or []):
-            strike = strike or offscreen
+            if offscreen:
+                strikes.append(offscreen)
         else:
             current = current or offscreen
-    if current is None and strike is None:
+    if current is None and not strikes:
         return None
     block = money(current, currency) or {"amount": None, "currency": currency}
-    block["list_price"] = amount_of(strike)
+    block["list_price"] = _list_price(strikes, block["amount"])
     unit = None
     unit_text = text(el)
-    match = re.search(r"\(\s*([^()]*?\d[^()]*?)\s*/\s*([^()]+?)\s*\)", unit_text or "")
+    match = _UNIT_PRICE_RE.search(unit_text or "")
     if match:
         unit = {"amount": amount_of(match.group(1)), "per": clean(match.group(2))}
     block["unit_price"] = unit
-    label = re.search(r"\b(Typical|List|RRP|Was|UVP|Prix conseillé|Prezzo consigliato|Precio recomendado)\b", unit_text or "")
+    label = re.search(r"\b(Typical|List|RRP|Was|UVP|Prix conseillé|Prezzo consigliato|Precio recomendado|M\.R\.P)\b", unit_text or "")
     block["list_price_type"] = label.group(1) if label and block["list_price"] is not None else None
     return block
 

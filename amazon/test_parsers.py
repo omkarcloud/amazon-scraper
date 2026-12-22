@@ -140,6 +140,63 @@ def test_search_page_de_and_isbn():
     assert node["departments"][0]["is_selected"] and node["departments"][1]["node_id"] == "281407"
 
 
+def test_search_card_unit_price_is_not_the_list_price():
+    # amazon.in cards, 22 Dec 2026: "₹399 (₹39,900/100 g) M.R.P: ₹995" — the bracketed
+    # per-unit price is an .a-text-price ahead of the M.R.P. strike-through
+    page = P.search_page(raw("in_search_unit_price.html"), sites.site("IN"))
+    prices = {r["asin"]: r["price"] for r in page["results"]}
+    tripod = prices["B08LPJZSSW"]
+    assert tripod["amount"] == 399 and tripod["list_price"] == 995 and tripod["list_price_type"] == "M.R.P"
+    assert tripod["unit_price"] == {"amount": 39900, "per": "100 g"}
+    assert prices["B0BZP93WPY"]["amount"] == 3212.4 and prices["B0BZP93WPY"]["list_price"] == 8778
+    moft = prices["B0BLRS7JDV"]                          # unit price, no strike-through
+    assert moft["amount"] == 5731 and moft["list_price"] is None and moft["unit_price"]["amount"] == 573100
+    mount = prices["B0BVW6L4G8"]                         # strike-through, no unit price
+    assert mount["amount"] == 965 and mount["list_price"] == 1580 and mount["unit_price"] is None
+
+
+def test_search_card_list_price_is_above_the_price():
+    # the price recipes of live cards, 22 Dec 2026 (amazon.ie, .com.au, .com.mx, .fr), cut to their price spans
+    def block(inner, currency):
+        return P._price_block(P.soup(f'<div data-cy="price-recipe">{inner}</div>').select_one("[data-cy=price-recipe]"), currency)
+
+    def price(shown):
+        return f'<a><span class="a-price"><span class="a-offscreen">{shown}</span></span></a>'
+
+    def small(shown, strike=False):
+        struck = ' data-a-strike="true"' if strike else ""
+        return f'<span class="a-price a-text-price"{struck}><span class="a-offscreen">{shown}</span><span aria-hidden="true">{shown}</span></span>'
+
+    def unit(shown, per):
+        return f' <span class="a-size-base a-color-base">({small(shown)}/{per})</span> '
+
+    def labelled(label, shown, strike=False):
+        return f'<div class="a-section aok-inline-block"><span>{label} </span>{small(shown, strike)}</div>'
+
+    # a unit with brackets of its own is a unit price too: "(€0.05/gram(s))", "($0.09/g (Grams))"
+    ie = block(price("€41.10") + unit("€0.05", "gram(s)") + labelled("RRP:", "€85.08", strike=True), "EUR")
+    assert ie["amount"] == 41.1 and ie["list_price"] == 85.08 and ie["list_price_type"] == "RRP"
+    assert ie["unit_price"] == {"amount": 0.05, "per": "gram(s)"}
+    au = block(price("$37.50") + unit("$0.09", "g (Grams)"), "AUD")
+    assert au["amount"] == 37.5 and au["list_price"] is None and au["unit_price"] == {"amount": 0.09, "per": "g (Grams)"}
+    # an RRP that is not struck through is still the list price
+    au = block(price("$18.00") + unit("$6.00", "100 g") + labelled("RRP:", "$30.00"), "AUD")
+    assert au["list_price"] == 30 and au["list_price_type"] == "RRP" and au["unit_price"] == {"amount": 6, "per": "100 g"}
+    # the monthly instalment is not a list price, before or after the real one
+    instalment = f'<div class="a-row">{small("$9.82")}<span> x 24 meses</span></div>'
+    mx = block(price("$167.44") + unit("$0.39", "gramo") + instalment, "MXN")
+    assert mx["amount"] == 167.44 and mx["list_price"] is None and mx["unit_price"] == {"amount": 0.39, "per": "gramo"}
+    assert block(price("$266.95") + labelled("Precio de lista:", "$402.76", strike=True) + instalment, "MXN")["list_price"] == 402.76
+    assert block(price("$266.95") + instalment + labelled("Precio de lista:", "$402.76", strike=True), "MXN")["list_price"] == 402.76
+    # "Le plus bas" (lowest price of the last 30 days) at or under the price is not a list price
+    fr = block(price("17,17 €") + unit("17,17 €", "kg") + labelled("Le plus bas :", "17,17 €"), "EUR")
+    assert fr["amount"] == 17.17 and fr["list_price"] is None and fr["unit_price"] == {"amount": 17.17, "per": "kg"}
+    assert block(price("12,74 €") + labelled("Le plus bas :", "14,99 €", strike=True), "EUR")["list_price"] == 14.99
+    # no price to compare with: the strike-through price is still answered
+    assert block(small("$14.74", strike=True), "USD") == {"amount": None, "currency": "USD", "list_price": 14.74, "unit_price": None,
+                                                         "list_price_type": None}
+
+
 # ---- parsers: product --------------------------------------------------------------------------------------
 
 def test_product_page_blender():

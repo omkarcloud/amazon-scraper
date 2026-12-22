@@ -22,13 +22,14 @@ One failed page does not fail the call: a product page that could not be
 read is a row with `error`, a search that could not be read is a block
 with `error`. The call fails only when nothing at all could be read.
 """
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from amazon import parsers as P, products as product_pages, search
 from amazon.shared import context, fan_out
 from amazon.summary import holds
 
-PRODUCT_WORKERS = 4             # product pages read at once (as /products/bulk)
+PRODUCT_WORKERS = 4             # product pages read at once (as /products/bulk), within shared.PRODUCT_PAGE_SLOTS
 THIN_PHOTOS = 4                 # a listing with this many photos or fewer is a thin one
 MAX_COMPLAINTS = 8
 MAX_REVIEW_SUMMARIES = 3
@@ -70,8 +71,9 @@ def _row(asin, site, locale, country, language):
     }
 
 
-def _rows(asins, site, locale, country, language):
-    results = fan_out(lambda asin: _row(asin, site, locale, country, language), asins, workers=PRODUCT_WORKERS)
+def _rows(asins, site, locale, country, language, started=None):
+    results = fan_out(lambda asin: _row(asin, site, locale, country, language), asins, workers=PRODUCT_WORKERS,
+                      product_pages=True, started=started)
     return [{"asin": asin, "error": _error(result)} if isinstance(result, Exception) else result
             for asin, result in zip(asins, results)]
 
@@ -135,6 +137,7 @@ def _second_search(answer, query):
 
 
 def niche(query, second_query=None, products=None, verdict=None, country=None, language=None, rules=None):
+    started = time.monotonic()
     site, locale = context(country, language)
     asins = list(products or [])
     searches = {"page_two": lambda: search.search(query, country, language, page=2, rules=rules)}
@@ -145,7 +148,7 @@ def niche(query, second_query=None, products=None, verdict=None, country=None, l
 
     with ThreadPoolExecutor(max_workers=len(searches) + 1) as pool:
         pending = {name: pool.submit(_attempt, fn) for name, fn in searches.items()}
-        rows_pending = pool.submit(_rows, asins, site, locale, country, language) if asins else None
+        rows_pending = pool.submit(_rows, asins, site, locale, country, language, started) if asins else None
         page_one = pending["page_one"].result() if "page_one" in pending else None
         if rows_pending is not None:
             rows = rows_pending.result()
@@ -154,7 +157,7 @@ def niche(query, second_query=None, products=None, verdict=None, country=None, l
                 raise page_one
             top = ((page_one.get("summary") or {}).get("top_10") or {}).get("listings") or []
             asins = [listing["asin"] for listing in top]
-            rows = _rows(asins, site, locale, country, language)
+            rows = _rows(asins, site, locale, country, language, started)
         answers = {name: future.result() for name, future in pending.items()}
 
     read = [row for row in rows if "error" not in row]

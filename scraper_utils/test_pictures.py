@@ -1,8 +1,12 @@
 """scraper_utils/pictures.py: the image link, the guarded download, the re-encode.
 No network (the HTTP client is faked; host checks use IP literals and localhost).
+The re-encode tests need Pillow and skip without it: scraper_utils/ is copied
+into every open-source kit, and only the kits of sites that search by image
+install Pillow (a kit sync runs these tests in each kit's own environment).
 
     python -m pytest scraper_utils/test_pictures.py -q
 """
+import importlib.util
 import io
 import os
 import sys
@@ -13,6 +17,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from scraper_utils import pictures  # noqa: E402
 from scraper_utils.pictures import PictureError  # noqa: E402
+
+needs_pillow = pytest.mark.skipif(importlib.util.find_spec("PIL") is None,
+                                  reason="Pillow is installed only where a site searches by image")
+# the leading bytes of a PNG: all the download checks look at (no Pillow needed)
+PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 
 
 def png(size=(40, 20), color=(0, 128, 255, 255)):
@@ -101,8 +110,8 @@ def test_a_redirect_into_a_private_network_is_refused(http):
 
 
 def test_redirects_are_followed_hop_by_hop(http):
-    http.script = [FakeResponse(301, headers={"location": "/b.png"}), FakeResponse(200, png(), {"content-type": "image/png"})]
-    assert pictures.download("https://93.184.216.34/a.png") == png()
+    http.script = [FakeResponse(301, headers={"location": "/b.png"}), FakeResponse(200, PNG_BYTES, {"content-type": "image/png"})]
+    assert pictures.download("https://93.184.216.34/a.png") == PNG_BYTES
     assert [u for u, _, _ in http.seen] == ["https://93.184.216.34/a.png", "https://93.184.216.34/b.png"]
 
 
@@ -113,8 +122,8 @@ def test_size_cap(http):
 
 
 def test_a_refused_browser_download_is_tried_with_the_named_client(http):
-    http.script = [FakeResponse(403, b"denied"), FakeResponse(200, png())]
-    assert pictures.download("https://93.184.216.34/a.png", user_agent="Named/1.0") == png()
+    http.script = [FakeResponse(403, b"denied"), FakeResponse(200, PNG_BYTES)]
+    assert pictures.download("https://93.184.216.34/a.png", user_agent="Named/1.0") == PNG_BYTES
     assert [(imp, ua) for _, imp, ua in http.seen] == [("chrome", None), (None, "Named/1.0")]
 
 
@@ -131,6 +140,7 @@ def test_what_is_not_a_picture(http, answer, message):
 
 # ---- the re-encode ------------------------------------------------------------------------------
 
+@needs_pillow
 def test_decode_flattens_transparency_and_applies_exif_orientation():
     from PIL import Image
     im = pictures.decode(png(color=(255, 0, 0, 0)))
@@ -142,6 +152,7 @@ def test_decode_flattens_transparency_and_applies_exif_orientation():
     assert pictures.decode(buf.getvalue()).size == (30, 60)
 
 
+@needs_pillow
 def test_decode_rejects():
     with pytest.raises(PictureError, match="could not be decoded"):
         pictures.decode(b"\xff\xd8\xff not really a jpeg")
@@ -149,6 +160,7 @@ def test_decode_rejects():
         pictures.decode(png(size=(1, 1)))
 
 
+@needs_pillow
 def test_to_jpeg_sizes():
     from PIL import Image
     im = pictures.decode(png(size=(1000, 500)))
@@ -158,6 +170,7 @@ def test_to_jpeg_sizes():
     assert Image.open(io.BytesIO(pictures.to_jpeg(pictures.decode(png((300, 100))), max_side=400))).size == (300, 100)
 
 
+@needs_pillow
 def test_to_jpeg_refuses_a_strip_no_jpeg_can_hold():
     """A narrow strip scaled to the wanted width passes JPEG's largest side:
     the caller's mistake (PictureError), where the save raised OSError."""

@@ -28,3 +28,21 @@ def test_html_to_text():
     assert T.html_to_text("<script>x</script>y") == "y"
     assert T.html_to_text("plain &amp; simple") == "plain & simple"
     assert T.html_to_text("") is None and T.html_to_text(5) is None and T.html_to_text(None) is None
+
+
+def test_cf_email():
+    # key 0x49, then each character XOR-ed with it (what the site's pages carry)
+    assert T.cf_email("4939253c242b2c3b092c31282439252c672a2624") == "plumber@example.com"
+    assert T.cf_email("/cdn-cgi/l/email-protection#4939253c242b2c3b092c31282439252c672a2624") == "plumber@example.com"
+    assert T.cf_email("/cdn-cgi/l/email-protection") is None and T.cf_email("") is None and T.cf_email(None) is None
+    assert T.cf_email("zz") is None and T.cf_email("4920") is None and T.cf_email("493b20") is None
+
+
+def test_emails_in():
+    # Billie Eilish's SoundCloud bio, as written
+    bio = ("MANAGEMENT:\nDanny Rukasin and Brandon Goodman\n\nBOOKING:\nTom Windish and Sara Bollwinkel\n"
+           "BillieEilishBooking@paradigmagency.com\n\nPUBLICITY:\nAlex Baker\nalexandra@highrisepr.com")
+    assert T.emails_in(bio) == ["billieeilishbooking@paradigmagency.com", "alexandra@highrisepr.com"]
+    assert T.emails_in("mail me: A.B@Example.com. or a.b@example.com, c_d+x@mail.co.uk!") == ["a.b@example.com", "c_d+x@mail.co.uk"]
+    assert T.emails_in("no at-sign here, @sandara is a mention, logo@2x.png is a picture") == []
+    assert T.emails_in("") == [] and T.emails_in(None) == [] and T.emails_in(5) == []

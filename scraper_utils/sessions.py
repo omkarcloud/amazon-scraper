@@ -78,3 +78,21 @@ def thread_session(local, build):
         sess = build()
         local.session = sess
     return sess
+
+
+def chrome_user_agent(fallback_major=140):
+    """The desktop Chrome User-Agent (macOS) of the version curl_cffi's
+    `chrome` profile impersonates, for a request body or header that repeats
+    the browser's own User-Agent: it then names the browser the TLS handshake
+    shows. `fallback_major` is used when curl_cffi does not say."""
+    import re
+    major = fallback_major
+    try:
+        from curl_cffi.requests import impersonate
+        found = re.search(r"(\d+)", str(getattr(impersonate, "DEFAULT_CHROME", "")))
+        if found:
+            major = int(found.group(1))
+    except Exception:
+        pass
+    return ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
+            f"Chrome/{major}.0.0.0 Safari/537.36")
