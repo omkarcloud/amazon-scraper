@@ -6,7 +6,7 @@
 
 ## 🏆 Find Winning Products to Sell on Amazon with Claude
 
-[![How to Find Winning Products to Sell on Amazon with Claude AI (video)](https://raw.githubusercontent.com/omkarcloud/amazon-scraper/master/amazon-product-research-video.jpg)](https://www.youtube.com/watch?v=dV1s5_iOdIs)
+[![Amazon Product Research with Claude AI (video)](https://raw.githubusercontent.com/omkarcloud/amazon-scraper/master/amazon-product-research-claude-video.jpg)](https://www.youtube.com/watch?v=W41Kq4PsA1c)
 
 Ask Claude:
 
@@ -14,15 +14,15 @@ Ask Claude:
 Find me a product to sell on Amazon in kitchen.
 ```
 
-About two minutes later, you get 10 ideas scored from Amazon's real sales:
+About two minutes later, you get 10 ideas scored from Amazon's real sales. From the video (5 of the 10):
 
 | Idea | Verdict | Buyers a month | Revenue a month | Typical price | New sellers winning |
 |---|---|---|---|---|---|
-| Rolling knife sharpener | 🟢 Worth testing | 50,300+ | $3,656,000+ | $54.99 | 8 |
-| Titanium cutting board | 🟢 Worth testing | 63,400+ | $3,015,000+ | $57.99 | 7 |
-| Sourdough starter kit | 🟢 Worth testing | 36,100+ | $1,567,000+ | $38.98 | 6 |
-| Cordless heated lunch box | 🟡 Maybe | 17,500+ | $1,277,000+ | $63.97 | 11 |
-| Electric salt and pepper grinder | 🔴 Skip | 124,600+ | $4,079,000+ | $30.99 | 2 |
+| Rolling knife sharpener | 🟢 Worth testing | 52,900+ | $3,712,000+ | $42.49 | 8 |
+| Acacia wood utensil set | 🟢 Worth testing | 76,800+ | $3,425,000+ | $52.49 | 10 |
+| Titanium cutting board | 🟢 Worth testing | 57,300+ | $2,789,000+ | $54.98 | 12 |
+| Sourdough starter kit | 🟡 Maybe | 53,100+ | $2,408,000+ | $39.98 | 4 |
+| Kitchen sink organizer rack | 🟡 Maybe | 27,300+ | $427,000+ | $17.98 | 4 |
 
 ## 📉 Track Amazon Prices Every Morning with Claude
 
