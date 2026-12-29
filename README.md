@@ -3,6 +3,7 @@
 - 🏆 Ask Claude what to sell on Amazon.
 - 📉 Let Claude check your Amazon prices every morning.
 - 🆓 Plus a free, open-source Amazon scraper that gets you unlimited product details, prices, stock, reviews, sellers & more.
+- 📦 Want your whole category researched for you? [Get hundreds of product ideas, done for you](#-get-hundreds-of-winning-product-ideas-for-your-category).
 
 ## 🏆 Find Winning Products to Sell on Amazon with Claude
 
@@ -23,6 +24,25 @@ About two minutes later, you get 10 ideas scored from Amazon's real sales. From 
 | Titanium cutting board | 🟢 Worth testing | 57,300+ | $2,789,000+ | $54.98 | 12 |
 | Sourdough starter kit | 🟡 Maybe | 53,100+ | $2,408,000+ | $39.98 | 4 |
 | Kitchen sink organizer rack | 🟡 Maybe | 27,300+ | $427,000+ | $17.98 | 4 |
+
+### 📦 Get Hundreds of Winning Product Ideas for Your Category
+
+Claude gives you 10 ideas a run. Want the whole category? We research it for you.
+
+You tell us your category. We go through all of it on Amazon and send you:
+
+- ✅ **Hundreds of product ideas, not 10.** Each one is marked 🟢 Worth testing, 🟡 Maybe or 🔴 Skip.
+- ✅ **The complete analysis of every idea.** Buyers a month, revenue a month, typical price and new sellers winning, as in the table above.
+- ✅ **Real sales numbers.** Everything comes from Amazon's own "bought in past month" numbers.
+- ✅ **Done for you.** No tools to learn and no weeks of research.
+
+**From $800, with a 30-day refund guarantee.** Not happy with the research? Ask within 30 days and you get your money back.
+
+One wrong product costs you more than that in unsold stock.
+
+Message us your category, and we'll reply within 1 working day:
+
+[![Message Us on WhatsApp about Amazon Category Research](https://raw.githubusercontent.com/omkarcloud/assets/master/images/whatsapp-us.png)](https://www.omkar.cloud/l/whatsapp-chat?text=Hi%2C%20I%20want%20Amazon%20category%20research%20for%20product%20ideas.%20My%20category%20is%3A%20)
 
 ## 📉 Track Amazon Prices Every Morning with Claude
 
